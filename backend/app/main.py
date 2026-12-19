@@ -1,0 +1,363 @@
+"""Hardened FastAPI server for PitchRadar Pro.
+
+Security controls:
+  - Magic-byte video header validation (MP4/MOV ftyp, MKV/WebM EBML, RIFF AVI)
+  - Hard 50 MB max upload size & 60-second max clip duration
+  - Strict UUID4 path isolation & path-traversal rejection
+  - IP-based sliding-window rate limiting on upload & process routes
+  - Env-configured ALLOWED_ORIGINS CORS & HTTP security headers middleware
+  - Safe HTTP 500 error masking (no stack trace leakage) + 60-min privacy TTL cleanup
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import List, Optional
+
+import imageio_ffmpeg
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+
+from app.config import FIFA_LANDMARKS_M, PITCH, settings
+from app.cv.detector import resolve_compute_device
+from app.jobs import JobManager
+from app.schemas import (
+    HealthResponse,
+    JobStatusResponse,
+    PitchLandmarksResponse,
+    ProcessJobRequest,
+    TelemetryExport,
+    UploadResponse,
+)
+from app.security import (
+    SlidingWindowRateLimiter,
+    ensure_within_directory,
+    sanitize_display_filename,
+    validate_job_id,
+    validate_video_magic_bytes,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def _extract_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def create_app(
+    data_dir: Optional[Path] = None,
+    max_upload_mb: Optional[int] = None,
+    max_clip_duration_sec: Optional[float] = None,
+    upload_rate_limit: Optional[int] = None,
+    process_rate_limit: Optional[int] = None,
+    job_ttl_minutes: Optional[int] = None,
+) -> FastAPI:
+    """Create and configure the hardened PitchRadar Pro FastAPI application."""
+    eff_max_upload_mb = int(settings.max_upload_mb if max_upload_mb is None else max_upload_mb)
+    manager = JobManager(
+        data_dir=data_dir,
+        max_clip_duration_sec=max_clip_duration_sec,
+        job_ttl_minutes=job_ttl_minutes,
+    )
+    upload_limiter = SlidingWindowRateLimiter(
+        max_requests=settings.rate_limit_uploads_per_hour if upload_rate_limit is None else upload_rate_limit,
+        window_seconds=3600,
+    )
+    process_limiter = SlidingWindowRateLimiter(
+        max_requests=settings.rate_limit_process_per_hour if process_rate_limit is None else process_rate_limit,
+        window_seconds=3600,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        logger.info("PitchRadar Pro API initialized (data_dir=%s)", manager.data_dir)
+        yield
+        logger.info("Shutting down PitchRadar Pro worker pool...")
+        manager.shutdown()
+
+    app = FastAPI(
+        title="PitchRadar Pro API",
+        description="Broadcast-grade Football Tactical Intelligence Platform API",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+    app.state.job_manager = manager
+
+    # Strict env-configured CORS allowlist (never wildcard with credentials)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Range"],
+    )
+
+    # Security response headers middleware
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        return response
+
+    # Global unhandled exception handler: never leak tracebacks or internal paths
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled server exception: %s", exc)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+
+    def _require_valid_job_id(job_id: str) -> str:
+        try:
+            return validate_job_id(job_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/health", response_model=HealthResponse, tags=["System"])
+    def health_check() -> HealthResponse:
+        device, half, gpu_name = resolve_compute_device(
+            requested_device=settings.device,
+            use_half_precision=settings.use_half_precision,
+        )
+        ffmpeg_ok = False
+        try:
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+            ffmpeg_ok = bool(exe and Path(exe).exists())
+        except Exception:  # noqa: BLE001
+            ffmpeg_ok = False
+
+        active_player_model = (
+            Path(settings.player_model_path.strip()).name
+            if settings.player_model_path.strip() and Path(settings.player_model_path.strip()).exists()
+            else settings.default_yolo_model
+        )
+        active_kp_model = (
+            Path(settings.pitch_keypoint_model_path.strip()).name
+            if settings.pitch_keypoint_model_path.strip() and Path(settings.pitch_keypoint_model_path.strip()).exists()
+            else None
+        )
+
+        return HealthResponse(
+            status="ok",
+            device=device,
+            cuda_available=device.startswith("cuda"),
+            gpu_name=gpu_name,
+            half_precision=half,
+            player_model=active_player_model,
+            keypoint_model=active_kp_model,
+            ffmpeg_ready=ffmpeg_ok,
+        )
+
+    @app.get("/api/landmarks", response_model=PitchLandmarksResponse, tags=["Calibration"])
+    def get_pitch_landmarks() -> PitchLandmarksResponse:
+        return PitchLandmarksResponse(
+            length_m=PITCH.length_m,
+            width_m=PITCH.width_m,
+            landmarks=FIFA_LANDMARKS_M,
+        )
+
+    @app.post("/api/upload", response_model=UploadResponse, tags=["Jobs"])
+    async def upload_video(request: Request, file: UploadFile = File(...)) -> UploadResponse:
+        client_ip = _extract_client_ip(request)
+        allowed, retry_after = upload_limiter.check_and_record(client_ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Upload rate limit exceeded. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        safe_display_name = sanitize_display_filename(file.filename)
+        max_bytes = eff_max_upload_mb * 1024 * 1024
+        tmp_path: Optional[Path] = None
+
+        try:
+            # Inspect first chunk magic bytes BEFORE accepting full upload
+            first_chunk = await file.read(1024 * 1024)
+            if not first_chunk:
+                raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+            canonical_ext = validate_video_magic_bytes(first_chunk[:32])
+            if canonical_ext is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid video file signature. Only genuine MP4, MOV, MKV, WebM, or AVI streams are accepted.",
+                )
+
+            if len(first_chunk) > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Uploaded file exceeds the {eff_max_upload_mb} MB maximum limit.",
+                )
+
+            with tempfile.NamedTemporaryFile(
+                delete=False,
+                suffix=canonical_ext,
+                dir=str(manager.data_dir),
+            ) as tmp:
+                tmp_path = Path(tmp.name)
+                tmp.write(first_chunk)
+                total_written = len(first_chunk)
+
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > max_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Uploaded file exceeds the {eff_max_upload_mb} MB maximum limit.",
+                        )
+                    tmp.write(chunk)
+
+            record = manager.create_uploaded_job(
+                temp_video_path=tmp_path,
+                original_filename=safe_display_name,
+                canonical_ext=canonical_ext,
+            )
+            tmp_path = None  # moved safely under uuid4 job folder
+            return UploadResponse(
+                job_id=record.job_id,
+                status=record.status,
+                video_meta=record.video_meta,
+                preview_frame_url=f"/api/jobs/{record.job_id}/preview",
+                suggested_calibration=record.suggested_calibration,
+            )
+        except HTTPException:
+            if tmp_path is not None and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise
+        except ValueError as exc:
+            if tmp_path is not None and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception:  # noqa: BLE001
+            if tmp_path is not None and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            logger.exception("Video upload failed")
+            raise HTTPException(status_code=500, detail="Failed to store uploaded video.") from None
+        finally:
+            await file.close()
+
+    @app.post("/api/process/{job_id}", response_model=JobStatusResponse, tags=["Jobs"])
+    def process_job(
+        job_id: str,
+        http_request: Request,
+        request: Optional[ProcessJobRequest] = None,
+    ) -> JobStatusResponse:
+        safe_id = _require_valid_job_id(job_id)
+        client_ip = _extract_client_ip(http_request)
+        allowed, retry_after = process_limiter.check_and_record(client_ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Processing rate limit exceeded. Please try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+        req = request or ProcessJobRequest()
+        try:
+            record = manager.start_processing(job_id=safe_id, request=req)
+            return record.to_status_response()
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/api/status/{job_id}", response_model=JobStatusResponse, tags=["Jobs"])
+    def get_job_status(job_id: str) -> JobStatusResponse:
+        safe_id = _require_valid_job_id(job_id)
+        record = manager.get_job(safe_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return record.to_status_response()
+
+    @app.get("/api/jobs", response_model=List[JobStatusResponse], tags=["Jobs"])
+    def list_jobs() -> List[JobStatusResponse]:
+        return manager.list_jobs()
+
+    @app.delete("/api/jobs/{job_id}", tags=["Jobs"])
+    def delete_job(job_id: str) -> JSONResponse:
+        safe_id = _require_valid_job_id(job_id)
+        try:
+            deleted = manager.delete_job(safe_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        return JSONResponse({"deleted": True, "job_id": safe_id})
+
+    @app.get("/api/jobs/{job_id}/preview", tags=["Media"])
+    def get_preview_frame(job_id: str) -> FileResponse:
+        safe_id = _require_valid_job_id(job_id)
+        record = manager.get_job(safe_id)
+        if record is None or not record.preview_frame_path.exists():
+            raise HTTPException(status_code=404, detail="Preview frame not found.")
+        safe_path = ensure_within_directory(manager.data_dir, record.preview_frame_path)
+        return FileResponse(path=str(safe_path), media_type="image/jpeg")
+
+    @app.get("/api/jobs/{job_id}/video", tags=["Media"])
+    def get_output_video(
+        job_id: str,
+        download: bool = Query(default=False, description="Force Content-Disposition attachment download"),
+    ) -> FileResponse:
+        safe_id = _require_valid_job_id(job_id)
+        record = manager.get_job(safe_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if record.status != "completed" or not record.output_video_path.exists():
+            raise HTTPException(status_code=409, detail="Output video not ready.")
+
+        safe_path = ensure_within_directory(manager.data_dir, record.output_video_path)
+        headers = {}
+        if download:
+            safe_stem = Path(sanitize_display_filename(record.video_meta.filename)).stem
+            headers["Content-Disposition"] = f'attachment; filename="pitchradar_{safe_stem}_{safe_id[:8]}.mp4"'
+        return FileResponse(path=str(safe_path), media_type="video/mp4", headers=headers)
+
+    @app.get("/api/jobs/{job_id}/telemetry", response_model=TelemetryExport, tags=["Media"])
+    def get_telemetry(
+        job_id: str,
+        download: bool = Query(default=False, description="Force JSON file download"),
+    ):
+        safe_id = _require_valid_job_id(job_id)
+        record = manager.get_job(safe_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if record.status != "completed" or not record.telemetry_path.exists():
+            raise HTTPException(status_code=409, detail="Telemetry not ready.")
+
+        safe_path = ensure_within_directory(manager.data_dir, record.telemetry_path)
+        if download:
+            safe_stem = Path(sanitize_display_filename(record.video_meta.filename)).stem
+            return FileResponse(
+                path=str(safe_path),
+                media_type="application/json",
+                headers={
+                    "Content-Disposition": f'attachment; filename="pitchradar_telemetry_{safe_stem}_{safe_id[:8]}.json"'
+                },
+            )
+
+        data = json.loads(safe_path.read_text(encoding="utf-8"))
+        return JSONResponse(content=data)
+
+    return app
+
+
+app = create_app()

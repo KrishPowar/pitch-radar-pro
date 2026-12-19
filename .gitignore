@@ -1,0 +1,18 @@
+# Python & Virtual Environments
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime Media, Weights & Local Env
+backend/data/
+backend/.env
+backend/*.pt
+*.pt
+pitchradar_linkedin_presentation.mp4
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local

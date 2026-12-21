@@ -63,10 +63,13 @@ def resolve_compute_device(
     use_half_precision: bool = True,
 ) -> Tuple[str, bool, Optional[str]]:
     """Resolve PyTorch compute device and FP16 flag safely."""
+    req = (requested_device or "auto").strip().lower()
+    if req == "cpu":
+        return "cpu", False, None
+
     cuda_available = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if cuda_available else None
 
-    req = (requested_device or "auto").strip().lower()
     if req == "auto":
         device = "cuda:0" if cuda_available else "cpu"
     elif req.startswith("cuda"):

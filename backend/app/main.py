@@ -65,6 +65,7 @@ def create_app(
     upload_rate_limit: Optional[int] = None,
     process_rate_limit: Optional[int] = None,
     job_ttl_minutes: Optional[int] = None,
+    include_root_route: bool = True,
 ) -> FastAPI:
     """Create and configure the hardened PitchRadar Pro FastAPI application."""
     eff_max_upload_mb = int(settings.max_upload_mb if max_upload_mb is None else max_upload_mb)
@@ -111,7 +112,8 @@ def create_app(
     async def add_security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path.startswith("/api") or include_root_route:
+            response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
@@ -128,16 +130,17 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.get("/", tags=["System"])
-    def root_status() -> JSONResponse:
-        return JSONResponse(
-            {
-                "service": "PitchRadar Pro API",
-                "status": "ok",
-                "health": "/api/health",
-                "docs": "/docs",
-            }
-        )
+    if include_root_route:
+        @app.get("/", tags=["System"])
+        def root_status() -> JSONResponse:
+            return JSONResponse(
+                {
+                    "service": "PitchRadar Pro API",
+                    "status": "ok",
+                    "health": "/api/health",
+                    "docs": "/docs",
+                }
+            )
 
     @app.get("/api/health", response_model=HealthResponse, tags=["System"])
     def health_check() -> HealthResponse:

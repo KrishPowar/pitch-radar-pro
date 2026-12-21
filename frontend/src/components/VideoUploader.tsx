@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Film,
+  RefreshCw,
   Terminal,
   Trash2,
   UploadCloud,
@@ -17,6 +18,9 @@ import {
 
 interface VideoUploaderProps {
   backendOnline: boolean;
+  checkingBackend?: boolean;
+  configuredApiBase?: string;
+  onRetryConnection?: () => void;
   onUploaded: (response: UploadResponse) => void;
   onReturnToShowcase: () => void;
   recentJobs: JobStatusResponse[];
@@ -35,6 +39,9 @@ interface LocalPreviewMeta {
 
 export const VideoUploader: React.FC<VideoUploaderProps> = ({
   backendOnline,
+  checkingBackend = false,
+  configuredApiBase = "",
+  onRetryConnection,
   onUploaded,
   onReturnToShowcase,
   recentJobs,
@@ -55,43 +62,67 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
     };
   }, [preview?.url]);
 
-  // Honest notice when running on GitHub Pages or without a live FastAPI backend
+  // Honest notice when running on GitHub Pages or while a remote free-tier container wakes up
   if (!backendOnline) {
+    const hasRemoteBackend = configuredApiBase.length > 0;
     return (
       <div className="mx-auto max-w-2xl rounded-lg border border-[#23262B] bg-[#141619] p-7">
         <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[#6B7280]">
           <Terminal className="h-3.5 w-3.5" />
-          <span>Static Showcase Mode</span>
+          <span>{hasRemoteBackend ? "Remote CV Engine" : "Static Showcase Mode"}</span>
         </div>
         <h2 className="mt-2 text-lg font-semibold text-[#F3F4F6]">
-          Live GPU inference runs locally or via self-hosted FastAPI
+          {hasRemoteBackend
+            ? checkingBackend
+              ? "Connecting to live FastAPI inference server..."
+              : "Live inference backend is currently waking up or unreachable"
+            : "Live GPU inference runs locally or via self-hosted FastAPI"}
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-[#9CA3AF]">
-          GitHub Pages serves the interactive Match Showcase statically without a server-side GPU.
-          To upload and analyze your own 15–30 second broadcast clips with YOLOv11, ByteTrack, and
-          RANSAC homography, start the local stack in two commands:
+          {hasRemoteBackend
+            ? "Free-tier cloud containers spin down after inactivity and take ~15–30 seconds to wake. Retry below, or explore the pre-computed LaLiga Match Showcase right away."
+            : "GitHub Pages serves the interactive Match Showcase statically without a server-side GPU. To upload and analyze your own 15–30 second broadcast clips with YOLOv11, ByteTrack, and RANSAC homography, start the local stack in two commands:"}
         </p>
 
-        <div className="mt-5 space-y-2 rounded-md border border-[#23262B] bg-[#0D0E10] p-4 font-mono text-xs text-[#D1D5DB]">
-          <div>
-            <span className="text-[#6B7280]"># 1. Start FastAPI CV engine</span>
+        {!hasRemoteBackend && (
+          <div className="mt-5 space-y-2 rounded-md border border-[#23262B] bg-[#0D0E10] p-4 font-mono text-xs text-[#D1D5DB]">
+            <div>
+              <span className="text-[#6B7280]"># 1. Start FastAPI CV engine</span>
+            </div>
+            <div>cd backend &amp;&amp; uvicorn app.main:app --port 8000</div>
+            <div className="pt-2">
+              <span className="text-[#6B7280]"># 2. Start React telemetry client</span>
+            </div>
+            <div>cd frontend &amp;&amp; npm run dev</div>
           </div>
-          <div>cd backend &amp;&amp; uvicorn app.main:app --port 8000</div>
-          <div className="pt-2">
-            <span className="text-[#6B7280]"># 2. Start React telemetry client</span>
-          </div>
-          <div>cd frontend &amp;&amp; npm run dev</div>
-        </div>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#23262B] pt-5">
-          <button
-            type="button"
-            onClick={onReturnToShowcase}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#F3F4F6] px-4 py-2 text-xs font-semibold text-[#0D0E10] transition hover:bg-white"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Return to Interactive Match Showcase
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasRemoteBackend && onRetryConnection && (
+              <button
+                type="button"
+                disabled={checkingBackend}
+                onClick={onRetryConnection}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#F3F4F6] px-4 py-2 text-xs font-semibold text-[#0D0E10] transition hover:bg-white disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${checkingBackend ? "animate-spin" : ""}`} />
+                {checkingBackend ? "Checking..." : "Retry Connection"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReturnToShowcase}
+              className={`inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-xs font-semibold transition ${
+                hasRemoteBackend
+                  ? "border border-[#23262B] bg-[#0D0E10] text-[#F3F4F6] hover:bg-[#1A1D22]"
+                  : "bg-[#F3F4F6] text-[#0D0E10] hover:bg-white"
+              }`}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Return to Interactive Match Showcase
+            </button>
+          </div>
 
           <a
             href="https://github.com/KrishPowar/pitch-radar-pro"

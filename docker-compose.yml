@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:7860"
+    environment:
+      PORT: "7860"
+      DEVICE: "auto"
+      ALLOWED_ORIGINS: "https://krishpowar.github.io,http://localhost:5173,http://127.0.0.1:5173"
+      MAX_UPLOAD_MB: "50"
+      MAX_CLIP_DURATION_SEC: "60"
+      JOB_TTL_MINUTES: "60"
+    restart: unless-stopped

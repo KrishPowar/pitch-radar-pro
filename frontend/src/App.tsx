@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertCircle, ArrowLeft } from "lucide-react";
 import {
+  API_BASE,
   CalibrationConfig,
   HealthResponse,
   JobStatusResponse,
@@ -37,6 +38,7 @@ export const App: React.FC = () => {
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
+  const [checkingBackend, setCheckingBackend] = useState<boolean>(false);
   const [recentJobs, setRecentJobs] = useState<JobStatusResponse[]>([]);
 
   const [uploadedJob, setUploadedJob] = useState<UploadResponse | null>(null);
@@ -60,31 +62,33 @@ export const App: React.FC = () => {
       });
   }, []);
 
-  useEffect(() => {
+  const probeBackend = useCallback(() => {
     if (!shouldProbeLiveBackend()) {
       setBackendOnline(false);
-      setDashboardMode("demo");
+      setCheckingBackend(false);
       return;
     }
 
-    let active = true;
-    fetchHealth(1200)
+    setCheckingBackend(true);
+    const timeoutMs = API_BASE.length > 0 ? 8000 : 1200;
+    fetchHealth(timeoutMs)
       .then((res) => {
-        if (!active) return;
         setHealth(res);
         setBackendOnline(true);
         loadJobs();
       })
       .catch(() => {
-        if (!active) return;
         setBackendOnline(false);
         setDashboardMode("demo");
+      })
+      .finally(() => {
+        setCheckingBackend(false);
       });
-
-    return () => {
-      active = false;
-    };
   }, [loadJobs]);
+
+  useEffect(() => {
+    probeBackend();
+  }, [probeBackend]);
 
   const handleUploaded = (res: UploadResponse) => {
     setUploadedJob(res);
@@ -195,7 +199,11 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                backendOnline ? "bg-[#22C55E]" : "bg-[#38BDF8]"
+                backendOnline
+                  ? "bg-[#22C55E]"
+                  : checkingBackend
+                  ? "bg-[#F97316]"
+                  : "bg-[#38BDF8]"
               }`}
             />
             <span>
@@ -203,6 +211,8 @@ export const App: React.FC = () => {
                 ? health.cuda_available
                   ? `Live · ${health.gpu_name ?? "CUDA"}`
                   : `Live · ${health.device.toUpperCase()}`
+                : checkingBackend
+                ? "Waking Engine..."
                 : "Interactive Showcase"}
             </span>
           </div>
@@ -257,6 +267,9 @@ export const App: React.FC = () => {
             {uploadStep === "select" && (
               <VideoUploader
                 backendOnline={backendOnline}
+                checkingBackend={checkingBackend}
+                configuredApiBase={API_BASE}
+                onRetryConnection={probeBackend}
                 onUploaded={handleUploaded}
                 onReturnToShowcase={() => {
                   setDashboardMode("demo");

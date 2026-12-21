@@ -122,7 +122,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=50)
     max_clip_duration_sec: float = Field(default=60.0)
 
-    allowed_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+    allowed_origins: str = Field(
+        default="https://krishpowar.github.io,http://localhost:5173,http://127.0.0.1:5173"
+    )
     rate_limit_uploads_per_hour: int = Field(default=5)
     rate_limit_process_per_hour: int = Field(default=10)
     job_ttl_minutes: int = Field(default=60)

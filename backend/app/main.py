@@ -128,6 +128,17 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/", tags=["System"])
+    def root_status() -> JSONResponse:
+        return JSONResponse(
+            {
+                "service": "PitchRadar Pro API",
+                "status": "ok",
+                "health": "/api/health",
+                "docs": "/docs",
+            }
+        )
+
     @app.get("/api/health", response_model=HealthResponse, tags=["System"])
     def health_check() -> HealthResponse:
         device, half, gpu_name = resolve_compute_device(

@@ -1,0 +1,20 @@
+# Render Blueprint (requires Standard plan or higher — 2GB+ RAM for PyTorch + YOLOv11m)
+services:
+  - type: web
+    name: pitch-radar-pro-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://krishpowar.github.io,http://localhost:5173
+      - key: MAX_UPLOAD_MB
+        value: "50"
+      - key: MAX_CLIP_DURATION_SEC
+        value: "60"
+      - key: RATE_LIMIT_UPLOADS_PER_HOUR
+        value: "5"
+      - key: JOB_TTL_MINUTES
+        value: "60"

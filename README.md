@@ -182,6 +182,27 @@ PitchRadar Pro bundles an **Interactive Match Showcase** (`frontend/public/demo/
 
 ---
 
+## Deploying the Live Backend (Free 16 GB RAM on Hugging Face Spaces)
+
+Because PyTorch + YOLOv11m + OpenCV require ~1.5 GB RAM (exceeding 512 MB free tiers on Render/Fly), **Hugging Face Spaces (Docker SDK, free `cpu-basic`: 16 GB RAM, 2 vCPU)** is the recommended free host:
+
+1. **Create a Space:** Go to [huggingface.co/new-space](https://huggingface.co/new-space), name it `pitch-radar-pro-api`, select **Docker → Blank**, Visibility **Public**, and create the Space.
+2. **Push the Backend in One Command:**
+   ```powershell
+   .\deploy\sync-hf-space.ps1 -SpaceRepoUrl "https://huggingface.co/spaces/<your-hf-username>/pitch-radar-pro-api"
+   ```
+   Wait ~3 minutes for Hugging Face to build `backend/Dockerfile` (which pre-bakes `yolo11m.pt` and exposes `/api/health` on port `7860`). Your live API base URL will be:
+   `https://<your-hf-username>-pitch-radar-pro-api.hf.space`
+3. **Connect GitHub Pages to Your Live Backend:**
+   - Open your GitHub repo → **Settings → Secrets and variables → Actions → Variables → New repository variable**.
+   - Name: `VITE_API_BASE_URL` · Value: `https://<your-hf-username>-pitch-radar-pro-api.hf.space`
+   - Go to **Actions → Deploy PitchRadar Pro to GitHub Pages → Run workflow** (`main`).
+   - Your live GitHub Pages site will automatically switch from `Interactive Showcase` to `Live · CPU` and unlock live clip uploads directly in the browser.
+
+*(A `render.yaml` Blueprint for Render Standard 2GB+ and `docker-compose.yml` for self-hosted VPS/GPU servers are also included.)*
+
+---
+
 ## Verification & Test Suite
 
 ```powershell

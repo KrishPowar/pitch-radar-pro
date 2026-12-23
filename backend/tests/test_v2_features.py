@@ -466,5 +466,69 @@ def test_canonical_referee_consolidation_formation_presets_and_ball_roi() -> Non
     assert 0 <= x1 and x2 <= 1280 and 0 <= y1 and y2 <= 720
 
 
+def test_tactical_zones_transitions_and_busquets_positional_lens() -> None:
+    from app.config import build_pitch_dimensions
+    from app.cv.zones import analyze_busquets_frame, classify_pitch_zone, compute_zone_analytics
+
+    z14 = classify_pitch_zone(78.0, 34.0, attacks_right=True, pitch=PITCH)
+    assert z14.code == "Z14"
+    assert z14.lane == "Central"
+    assert z14.third == "Attacking"
+
+    z14_left = classify_pitch_zone(27.0, 34.0, attacks_right=False, pitch=PITCH)
+    assert z14_left.code == "Z14"
+
+    p5 = build_pitch_dimensions("5v5")
+    z14_5v5 = classify_pitch_zone(30.0, 10.0, attacks_right=True, pitch=p5)
+    assert z14_5v5.code == "Z14"
+
+    box = _dummy_box()
+    fps = 25.0
+    frames: list[FrameAnalytics] = []
+    for f in range(30):
+        x_runner = 60.0 if f < 15 else 78.0
+        players = [
+            PlayerFrameState(1, "player", "A", box, 55.0, 34.0),
+            PlayerFrameState(2, "player", "A", box, x_runner, 34.0),
+            PlayerFrameState(3, "player", "A", box, 66.0, 20.0),
+            PlayerFrameState(4, "player", "A", box, 68.0, 48.0),
+            PlayerFrameState(11, "player", "B", box, 62.0, 41.0),
+            PlayerFrameState(12, "player", "B", box, 86.0, 22.0),
+        ]
+        vor = compute_voronoi_pitch_control([(p.x_m, p.y_m, p.team) for p in players], grid_w=40, grid_h=24)
+        frames.append(
+            FrameAnalytics(
+                frame_idx=f,
+                timestamp_sec=round(f / fps, 3),
+                players=players,
+                officials=[],
+                ball=BallFrameState(valid=True, interpolated=False, x_m=55.5, y_m=34.0, speed_kmh=5.0),
+                voronoi=vor,
+                team_a_hull_m=None,
+                team_a_hull_area_m2=None,
+                team_b_hull_m=None,
+                team_b_hull_area_m2=None,
+                passing_lanes=[],
+                in_possession_team="A",
+                ball_carrier_id=1,
+            )
+        )
+
+    z_summary = compute_zone_analytics(frames, fps=fps, team_a_attacks_right=True, pitch=PITCH)
+    assert z_summary["team_a"]["zone14_entries"] == 1
+    assert any(tr["track_id"] == 2 and tr["from_zone"] == "Z11" and tr["to_zone"] == "Z14" for tr in z_summary["transitions"])
+    assert z_summary["players"]["2"]["zone_path"] == ["Z11", "Z14"]
+
+    busquets = analyze_busquets_frame(frames[25], team_a_attacks_right=True, pitch=PITCH)
+    assert len(busquets.cover_shadows) >= 1
+    assert any(4 in cs.shadowed_player_ids for cs in busquets.cover_shadows)
+    assert len(busquets.free_men) >= 1
+    assert busquets.free_men[0].track_id == 2
+    assert busquets.free_men[0].zone_code == "Z14"
+    assert len(busquets.triangles) == 1
+    assert "FREE MAN #2 IN Z14" in busquets.headline
+
+
+
 
 

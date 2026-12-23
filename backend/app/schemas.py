@@ -79,6 +79,8 @@ class RenderLayerConfig(BaseModel):
     velocity_arrows: bool = True
     officials: bool = False
     offside_line: bool = False
+    tactical_zones: bool = False
+    busquets_lens: bool = False
 
 
 class ProcessJobRequest(BaseModel):
@@ -344,6 +346,7 @@ class TelemetryExport(BaseModel):
     events: List[TacticalEvent] = Field(default_factory=list)
     moments: List[TacticalMoment] = Field(default_factory=list)
     pass_network: Optional[PassNetworkCollection] = None
+    zones_summary: Optional[Dict[str, Any]] = None
     possession_timeline: List[PossessionTimelinePoint]
     sprint_leaderboard: List[SprintLeaderboardEntry]
     heatmaps: HeatmapCollection

@@ -738,7 +738,11 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
             </div>
           </section>
 
-          <LiveTacticalRadar telemetry={telemetry} currentTime={currentTime} />
+          <LiveTacticalRadar
+            telemetry={telemetry}
+            currentTime={currentTime}
+            onSeek={seekToTimestamp}
+          />
 
           {/* Timelines Row */}
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">

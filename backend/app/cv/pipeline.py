@@ -32,6 +32,7 @@ from app.cv.reid import CrossExitReIDMatcher, consolidate_referee_tracks
 from app.cv.shot_detector import BroadcastShotFilter
 from app.cv.tactical_events import TacticalEventsAnalyzer, TacticalEventsResult
 from app.cv.team_classifier import TeamClassifier, TorsoSample, TrackIdentity
+from app.cv.zones import compute_zone_analytics
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,8 @@ class PipelineLayerSettings:
     velocity_arrows: bool = True
     officials: bool = False
     offside_line: bool = False
+    tactical_zones: bool = False
+    busquets_lens: bool = False
 
 
 @dataclass
@@ -498,6 +501,12 @@ class PitchRadarPipeline:
             xt_pair = ts_to_xt.get(t_key, (events_result.team_a_avg_xt_pct, events_result.team_b_avg_xt_pct))
             pt["team_a_xt_pct"] = xt_pair[0]
             pt["team_b_xt_pct"] = xt_pair[1]
+        zones_summary = compute_zone_analytics(
+            frames=analysis.frames,
+            fps=fps,
+            team_a_attacks_right=events_result.team_a_attacks_right,
+            pitch=active_pitch,
+        )
         stage_timings["events"] += time.perf_counter() - t_ev0
 
         # ------------------------------------------------------------------
@@ -533,6 +542,9 @@ class PitchRadarPipeline:
             velocity_arrows=layer_cfg.velocity_arrows,
             officials=layer_cfg.officials,
             offside_line=layer_cfg.offside_line,
+            tactical_zones=layer_cfg.tactical_zones,
+            busquets_lens=layer_cfg.busquets_lens,
+            team_a_attacks_right=events_result.team_a_attacks_right,
         )
 
         cap2 = cv2.VideoCapture(str(in_path))
@@ -587,6 +599,7 @@ class PitchRadarPipeline:
         telemetry_dict = self._build_telemetry_payload(
             analysis=analysis,
             events_result=events_result,
+            zones_summary=zones_summary,
             palette=palette,
             homog_diag=homog_diag,
             width=width,
@@ -648,6 +661,7 @@ class PitchRadarPipeline:
     def _build_telemetry_payload(
         analysis: TacticalAnalysisResult,
         events_result: TacticalEventsResult,
+        zones_summary: Dict[str, object],
         palette,
         homog_diag: HomographyDiagnostics,
         width: int,
@@ -778,6 +792,7 @@ class PitchRadarPipeline:
             "events": analysis.events,
             "moments": events_result.moments,
             "pass_network": events_result.pass_network,
+            "zones_summary": zones_summary,
             "possession_timeline": analysis.possession_timeline,
             "sprint_leaderboard": [asdict(s) for s in analysis.sprint_leaderboard],
             "heatmaps": analysis.heatmaps,

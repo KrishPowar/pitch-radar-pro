@@ -66,6 +66,18 @@ const LAYER_OPTIONS: {
     description: "Dynamic second-last defender hairline (analytical indicator)",
     surface: "Both",
   },
+  {
+    key: "tactical_zones",
+    label: "18-Zone Grid",
+    description: "Numbered Z1-Z18 positional zones & Zone 14 pocket",
+    surface: "Radar",
+  },
+  {
+    key: "busquets_lens",
+    label: "Busquets Lens",
+    description: "Cover shadows, free man between lines & passing triangles",
+    surface: "Radar",
+  },
 ];
 
 export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) => {
@@ -97,6 +109,8 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) 
                 velocity_arrows: true,
                 officials: false,
                 offside_line: true,
+                tactical_zones: true,
+                busquets_lens: true,
               })
             }
             className="rounded border border-[#23262B] px-2.5 py-1 text-[#9CA3AF] transition hover:text-[#F3F4F6]"
@@ -116,6 +130,8 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) 
                 velocity_arrows: false,
                 officials: false,
                 offside_line: false,
+                tactical_zones: false,
+                busquets_lens: false,
               })
             }
             className="rounded border border-[#23262B] px-2.5 py-1 text-[#9CA3AF] transition hover:text-[#F3F4F6]"

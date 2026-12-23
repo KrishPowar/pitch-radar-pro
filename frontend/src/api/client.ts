@@ -49,6 +49,8 @@ export interface RenderLayerConfig {
   velocity_arrows: boolean;
   officials: boolean;
   offside_line: boolean;
+  tactical_zones?: boolean;
+  busquets_lens?: boolean;
 }
 
 export type PitchPreset = "11v11" | "7v7" | "5v5" | "custom";
@@ -201,6 +203,42 @@ export interface PassNetworkCollection {
   team_b: TeamPassNetwork;
 }
 
+export interface ZoneTransition {
+  frame: number;
+  timestamp_sec: number;
+  track_id: number;
+  jersey_number: number | null;
+  team: "A" | "B";
+  from_zone: string;
+  to_zone: string;
+  to_lane: string;
+  tag: "zone14_entry" | "box_entry" | "final_third_entry" | "half_space_run" | "zone_shift";
+}
+
+export interface PlayerZoneProfile {
+  track_id: number;
+  jersey_number: number | null;
+  team: "A" | "B";
+  primary_zone: string;
+  zone_path: string[];
+  top_zones: { zone: string; pct: number }[];
+}
+
+export interface TeamZoneEntries {
+  zone14_entries: number;
+  half_space_runs: number;
+  final_third_entries: number;
+  box_entries: number;
+}
+
+export interface ZonesSummary {
+  team_a_attacks_right: boolean;
+  team_a: TeamZoneEntries;
+  team_b: TeamZoneEntries;
+  transitions: ZoneTransition[];
+  players: Record<string, PlayerZoneProfile>;
+}
+
 export interface PossessionTimelinePoint {
   timestamp_sec: number;
   team_a_possession_pct: number;
@@ -317,6 +355,7 @@ export interface TelemetryExport {
   events?: TacticalEvent[];
   moments?: TacticalMoment[];
   pass_network?: PassNetworkCollection;
+  zones_summary?: ZonesSummary;
   possession_timeline: PossessionTimelinePoint[];
   sprint_leaderboard: SprintLeaderboardEntry[];
   heatmaps: HeatmapCollection;

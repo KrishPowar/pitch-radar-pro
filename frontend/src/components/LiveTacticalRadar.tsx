@@ -1,13 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { FramePlayerTelemetry, FrameTelemetry, OfficialFrameTelemetry, TelemetryExport } from "../api/client";
+import {
+  FramePlayerTelemetry,
+  FrameTelemetry,
+  OfficialFrameTelemetry,
+  TelemetryExport,
+  ZoneTransition,
+} from "../api/client";
+import {
+  COL_EDGES_NORM,
+  ROW_EDGES_NORM,
+  analyzeBusquetsFrameClient,
+  buildClientZonesSummary,
+  classifyPitchZone,
+  inferTeamAAttacksRight,
+} from "../utils/busquetsZones";
 
 interface LiveTacticalRadarProps {
   telemetry: TelemetryExport;
   currentTime: number;
+  onSeek?: (timestampSec: number) => void;
 }
 
 const TEAM_A_COLOR = "#38BDF8";
 const TEAM_B_COLOR = "#F97316";
+const EMERALD_COLOR = "#22C55E";
 
 function isTeamA(team: string | null | undefined): boolean {
   if (!team) return false;
@@ -42,18 +58,39 @@ function convexHull2D(points: [number, number][]): [number, number][] | null {
   return hull.length >= 3 ? hull : null;
 }
 
-export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry, currentTime }) => {
+function formatTagLabel(tag: ZoneTransition["tag"]): string {
+  if (tag === "zone14_entry") return "Zone 14";
+  if (tag === "box_entry") return "Box Entry";
+  if (tag === "final_third_entry") return "Final 3rd";
+  if (tag === "half_space_run") return "Half-Space";
+  return "Shift";
+}
+
+export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({
+  telemetry,
+  currentTime,
+  onSeek,
+}) => {
   const voronoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showVoronoi, setShowVoronoi] = useState(true);
   const [showHulls, setShowHulls] = useState(true);
   const [showOffside, setShowOffside] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
+  const [showZones, setShowZones] = useState(true);
+  const [showBusquets, setShowBusquets] = useState(true);
   const [showOfficials, setShowOfficials] = useState(false);
   const [selectedTrackId, setSelectedTrackId] = useState<number | null>(null);
+  const [zoneTeamFilter, setZoneTeamFilter] = useState<"all" | "A" | "B">("all");
 
   const pitchLen = telemetry.metadata.pitch_length_m || 105;
   const pitchWid = telemetry.metadata.pitch_width_m || 68;
   const fps = telemetry.metadata.fps || 25;
+
+  const teamAAttacksRight = useMemo(() => inferTeamAAttacksRight(telemetry), [telemetry]);
+  const zonesSummary = useMemo(
+    () => buildClientZonesSummary(telemetry, teamAAttacksRight),
+    [telemetry, teamAAttacksRight]
+  );
 
   const frameIdx = useMemo(() => {
     const frames = telemetry.frames;
@@ -75,6 +112,20 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
   }, [telemetry.frames, currentTime]);
 
   const activeFrame: FrameTelemetry | null = telemetry.frames[frameIdx] ?? null;
+
+  const busquetsRead = useMemo(() => {
+    if (!showBusquets || !activeFrame) return null;
+    return analyzeBusquetsFrameClient(activeFrame, teamAAttacksRight, pitchLen, pitchWid);
+  }, [showBusquets, activeFrame, teamAAttacksRight, pitchLen, pitchWid]);
+
+  const gridAttacksRight = useMemo(() => {
+    if (busquetsRead?.attackingTeam === "B") return !teamAAttacksRight;
+    if (busquetsRead?.attackingTeam === "A") return teamAAttacksRight;
+    if (activeFrame?.in_possession_team) {
+      return isTeamA(activeFrame.in_possession_team) ? teamAAttacksRight : !teamAAttacksRight;
+    }
+    return teamAAttacksRight;
+  }, [busquetsRead, activeFrame, teamAAttacksRight]);
 
   const officialsOnFrame: OfficialFrameTelemetry[] = useMemo(() => {
     if (!showOfficials || !telemetry.officials?.length || !activeFrame) return [];
@@ -135,6 +186,8 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
 
     if (!showVoronoi || !activeFrame || !activeFrame.players.length) return;
 
+    const alphaA = showBusquets ? 28 : 44;
+    const alphaB = showBusquets ? 25 : 40;
     const img = ctx.createImageData(gw, gh);
     const data = img.data;
     const players = activeFrame.players;
@@ -159,22 +212,50 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
           data[idx] = 56;
           data[idx + 1] = 189;
           data[idx + 2] = 248;
-          data[idx + 3] = 44;
+          data[idx + 3] = alphaA;
         } else {
           data[idx] = 249;
           data[idx + 1] = 115;
           data[idx + 2] = 22;
-          data[idx + 3] = 40;
+          data[idx + 3] = alphaB;
         }
       }
     }
     ctx.putImageData(img, 0, 0);
-  }, [showVoronoi, activeFrame, pitchLen, pitchWid]);
+  }, [showVoronoi, showBusquets, activeFrame, pitchLen, pitchWid]);
 
   const selectedPlayer: FramePlayerTelemetry | null = useMemo(() => {
     if (selectedTrackId === null || !activeFrame) return null;
     return activeFrame.players.find((p) => p.track_id === selectedTrackId) ?? null;
   }, [selectedTrackId, activeFrame]);
+
+  const selectedPlayerZone = useMemo(() => {
+    if (!selectedPlayer) return null;
+    const attRight = isTeamA(selectedPlayer.team) ? teamAAttacksRight : !teamAAttacksRight;
+    return classifyPitchZone(selectedPlayer.x_m, selectedPlayer.y_m, attRight, pitchLen, pitchWid);
+  }, [selectedPlayer, teamAAttacksRight, pitchLen, pitchWid]);
+
+  const activeHighlightZoneId = useMemo(() => {
+    if (selectedPlayer) {
+      return classifyPitchZone(selectedPlayer.x_m, selectedPlayer.y_m, gridAttacksRight, pitchLen, pitchWid).zoneId;
+    }
+    if (activeFrame?.ball.valid && activeFrame.ball.x_m !== null && activeFrame.ball.y_m !== null) {
+      return classifyPitchZone(activeFrame.ball.x_m, activeFrame.ball.y_m, gridAttacksRight, pitchLen, pitchWid).zoneId;
+    }
+    return null;
+  }, [selectedPlayer, activeFrame, gridAttacksRight, pitchLen, pitchWid]);
+
+  const visibleTransitions = useMemo(() => {
+    const all = zonesSummary.transitions ?? [];
+    const filtered = all.filter((tr) => {
+      if (selectedTrackId !== null && tr.track_id !== selectedTrackId) return false;
+      if (zoneTeamFilter !== "all" && tr.team !== zoneTeamFilter) return false;
+      return true;
+    });
+    const highValue = filtered.filter((t) => t.tag !== "zone_shift");
+    const source = highValue.length >= 6 ? highValue : filtered;
+    return source.slice(0, 24);
+  }, [zonesSummary.transitions, selectedTrackId, zoneTeamFilter]);
 
   if (!activeFrame) return null;
 
@@ -189,6 +270,9 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
   const gaY = (pitchWid - gaW) / 2;
   const cR = 9.15 * sMin;
 
+  const selectedProfile =
+    selectedTrackId !== null ? zonesSummary.players?.[String(selectedTrackId)] ?? null : null;
+
   return (
     <section className="rounded-lg border border-[#23262B] bg-[#141619] p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -197,19 +281,21 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
             Interactive Live 2D Tactical Radar
           </h2>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[#6B7280]">
-            Synced to playhead ({activeFrame.timestamp_sec.toFixed(2)}s) · Toggle overlays client-side without re-encoding
+            Synced to playhead ({activeFrame.timestamp_sec.toFixed(2)}s) · 18-Zone Grid &amp; Busquets Positional Lens
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
           {(
             [
-              { label: "Voronoi", active: showVoronoi, set: setShowVoronoi },
-              { label: "Hulls", active: showHulls, set: setShowHulls },
-              { label: "Offside Line", active: showOffside, set: setShowOffside },
-              { label: "Trails", active: showTrails, set: setShowTrails },
+              { label: "Voronoi", active: showVoronoi, set: setShowVoronoi, accent: false },
+              { label: "Hulls", active: showHulls, set: setShowHulls, accent: false },
+              { label: "Offside Line", active: showOffside, set: setShowOffside, accent: false },
+              { label: "Trails", active: showTrails, set: setShowTrails, accent: false },
+              { label: "Zones", active: showZones, set: setShowZones, accent: false },
+              { label: "Busquets Lens", active: showBusquets, set: setShowBusquets, accent: true },
               ...(telemetry.officials?.length
-                ? [{ label: "Officials", active: showOfficials, set: setShowOfficials }]
+                ? [{ label: "Officials", active: showOfficials, set: setShowOfficials, accent: false }]
                 : []),
             ] as const
           ).map((btn) => (
@@ -219,7 +305,9 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
               onClick={() => btn.set(!btn.active)}
               className={`rounded border px-2 py-0.5 transition ${
                 btn.active
-                  ? "border-[#353A42] bg-[#23262B] text-[#F3F4F6]"
+                  ? btn.accent
+                    ? "border-[#22C55E]/60 bg-[#22C55E]/15 text-[#F3F4F6]"
+                    : "border-[#353A42] bg-[#23262B] text-[#F3F4F6]"
                   : "border-[#23262B] bg-[#0D0E10] text-[#6B7280] hover:text-[#9CA3AF]"
               }`}
             >
@@ -251,6 +339,85 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
           />
 
           <svg viewBox={`0 0 ${pitchLen} ${pitchWid}`} className="absolute inset-0 h-full w-full">
+            {showZones && (
+              <g>
+                {Array.from({ length: 6 }).map((_, col) =>
+                  Array.from({ length: 3 }).map((__, row) => {
+                    const zid = col * 3 + row + 1;
+                    const x0n = gridAttacksRight ? COL_EDGES_NORM[col] : 1 - COL_EDGES_NORM[col + 1];
+                    const x1n = gridAttacksRight ? COL_EDGES_NORM[col + 1] : 1 - COL_EDGES_NORM[col];
+                    const y0n = gridAttacksRight ? ROW_EDGES_NORM[row] : 1 - ROW_EDGES_NORM[row + 1];
+                    const y1n = gridAttacksRight ? ROW_EDGES_NORM[row + 1] : 1 - ROW_EDGES_NORM[row];
+                    const rx = x0n * pitchLen;
+                    const ry = y0n * pitchWid;
+                    const rw = (x1n - x0n) * pitchLen;
+                    const rh = (y1n - y0n) * pitchWid;
+                    const isZone14 = zid === 14;
+                    const isActive = activeHighlightZoneId === zid;
+                    return (
+                      <g key={`z-${zid}`}>
+                        {(isZone14 || isActive) && (
+                          <rect
+                            x={rx}
+                            y={ry}
+                            width={rw}
+                            height={rh}
+                            fill={
+                              isActive
+                                ? "rgba(56,189,248,0.11)"
+                                : "rgba(34,197,94,0.08)"
+                            }
+                          />
+                        )}
+                        <text
+                          x={rx + rw / 2}
+                          y={ry + rh / 2}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={isZone14 ? "rgba(34,197,94,0.55)" : "rgba(229,231,235,0.22)"}
+                          fontSize={isZone14 ? 2.1 : 1.7}
+                          fontWeight={isZone14 ? "700" : "500"}
+                          fontFamily="JetBrains Mono, monospace"
+                        >
+                          {isZone14 ? "Z14" : `Z${zid}`}
+                        </text>
+                      </g>
+                    );
+                  })
+                )}
+                {COL_EDGES_NORM.slice(1, -1).map((frac, idx) => {
+                  const x = (gridAttacksRight ? frac : 1 - frac) * pitchLen;
+                  return (
+                    <line
+                      key={`zc-${idx}`}
+                      x1={x}
+                      y1={0.4}
+                      x2={x}
+                      y2={pitchWid - 0.4}
+                      stroke="rgba(229,231,235,0.16)"
+                      strokeWidth={0.22}
+                      strokeDasharray="1.2 1.4"
+                    />
+                  );
+                })}
+                {ROW_EDGES_NORM.slice(1, -1).map((frac, idx) => {
+                  const y = frac * pitchWid;
+                  return (
+                    <line
+                      key={`zr-${idx}`}
+                      x1={0.4}
+                      y1={y}
+                      x2={pitchLen - 0.4}
+                      y2={y}
+                      stroke="rgba(229,231,235,0.16)"
+                      strokeWidth={0.22}
+                      strokeDasharray="1.2 1.4"
+                    />
+                  );
+                })}
+              </g>
+            )}
+
             <g stroke="rgba(229,231,235,0.40)" strokeWidth={Math.max(0.24, pitchLen * 0.0034)} fill="none">
               <rect x={0.4} y={0.4} width={pitchLen - 0.8} height={pitchWid - 0.8} />
               <line x1={pitchLen / 2} y1={0.4} x2={pitchLen / 2} y2={pitchWid - 0.4} />
@@ -261,22 +428,85 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
               <rect x={pitchLen - gaL - 0.4} y={gaY} width={gaL} height={gaW} />
             </g>
 
+            {showBusquets && busquetsRead && (
+              <g>
+                {busquetsRead.coverShadows.map((cs) => (
+                  <polygon
+                    key={`cs-${cs.defenderId}`}
+                    points={cs.polygonM.map(([x, y]) => `${x},${y}`).join(" ")}
+                    fill="rgba(13,14,16,0.52)"
+                    stroke="rgba(148,163,184,0.42)"
+                    strokeWidth={0.22}
+                  />
+                ))}
+
+                {busquetsRead.triangles.map((tri, idx) => {
+                  const col = tri.team === "A" ? TEAM_A_COLOR : TEAM_B_COLOR;
+                  return (
+                    <polygon
+                      key={`tri-${idx}`}
+                      points={tri.pointsM.map(([x, y]) => `${x},${y}`).join(" ")}
+                      fill={tri.team === "A" ? "rgba(56,189,248,0.11)" : "rgba(249,115,22,0.11)"}
+                      stroke={col}
+                      strokeOpacity={0.75}
+                      strokeWidth={0.32}
+                    />
+                  );
+                })}
+
+                {busquetsRead.originXY &&
+                  busquetsRead.freeMen.slice(0, 1).map((fm) => (
+                    <g key={`fm-${fm.trackId}`}>
+                      <line
+                        x1={busquetsRead.originXY![0]}
+                        y1={busquetsRead.originXY![1]}
+                        x2={fm.xM}
+                        y2={fm.yM}
+                        stroke={EMERALD_COLOR}
+                        strokeOpacity={0.85}
+                        strokeWidth={0.42}
+                        strokeDasharray="1.4 1.0"
+                      />
+                      <circle
+                        cx={fm.xM}
+                        cy={fm.yM}
+                        r={3.1}
+                        fill="rgba(34,197,94,0.14)"
+                        stroke={EMERALD_COLOR}
+                        strokeWidth={0.4}
+                      />
+                      <text
+                        x={fm.xM}
+                        y={Math.max(2.6, fm.yM - 3.8)}
+                        textAnchor="middle"
+                        fill={EMERALD_COLOR}
+                        fontSize={1.75}
+                        fontWeight="700"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        FREE · {fm.zoneCode}
+                      </text>
+                    </g>
+                  ))}
+              </g>
+            )}
+
             {showHulls && hullA && (
               <polygon
                 points={hullA.map(([x, y]) => `${x},${y}`).join(" ")}
-                fill="rgba(56,189,248,0.10)"
+                fill="rgba(56,189,248,0.08)"
                 stroke={TEAM_A_COLOR}
-                strokeOpacity={0.55}
-                strokeWidth={0.35}
+                strokeOpacity={0.5}
+                strokeWidth={0.32}
               />
             )}
             {showHulls && hullB && (
               <polygon
                 points={hullB.map(([x, y]) => `${x},${y}`).join(" ")}
-                fill="rgba(249,115,22,0.10)"
+                fill="rgba(249,115,22,0.08)"
                 stroke={TEAM_B_COLOR}
-                strokeOpacity={0.55}
-                strokeWidth={0.35}
+                strokeOpacity={0.5}
+                strokeWidth={0.32}
               />
             )}
 
@@ -288,8 +518,8 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
                   x2={liveDefLineX}
                   y2={pitchWid}
                   stroke="#E5E7EB"
-                  strokeOpacity={0.65}
-                  strokeWidth={0.32}
+                  strokeOpacity={0.62}
+                  strokeWidth={0.3}
                   strokeDasharray="1.4 1.2"
                 />
                 <text
@@ -316,7 +546,7 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
                     points={pts.map(([x, y]) => `${x},${y}`).join(" ")}
                     fill="none"
                     stroke={col}
-                    strokeOpacity={isSel ? 0.9 : 0.35}
+                    strokeOpacity={isSel ? 0.92 : 0.34}
                     strokeWidth={isSel ? 0.55 : 0.28}
                   />
                 );
@@ -336,6 +566,7 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
               const col = p.role === "goalkeeper" ? "#E879F9" : isTeamA(p.team) ? TEAM_A_COLOR : TEAM_B_COLOR;
               const isSelected = selectedTrackId === p.track_id;
               const isCarrier = activeFrame.ball_carrier_id === p.track_id;
+              const isShadowed = Boolean(showBusquets && busquetsRead?.shadowedIds.has(p.track_id));
               const lbl = String(p.jersey_number ?? p.track_id);
               return (
                 <g
@@ -343,6 +574,17 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
                   onClick={() => setSelectedTrackId((prev) => (prev === p.track_id ? null : p.track_id))}
                   className="cursor-pointer"
                 >
+                  {isShadowed && (
+                    <circle
+                      cx={p.x_m}
+                      cy={p.y_m}
+                      r={2.3}
+                      fill="none"
+                      stroke="#94A3B8"
+                      strokeDasharray="0.8 0.7"
+                      strokeWidth={0.32}
+                    />
+                  )}
                   {(isSelected || isCarrier) && (
                     <circle
                       cx={p.x_m}
@@ -358,6 +600,7 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
                     cy={p.y_m}
                     r={1.65}
                     fill={col}
+                    fillOpacity={isShadowed ? 0.55 : 1}
                     stroke="#0D0E10"
                     strokeWidth={0.32}
                   />
@@ -391,9 +634,33 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
         </div>
       </div>
 
+      {showBusquets && busquetsRead && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#23262B] bg-[#0D0E10] px-3 py-2 font-mono text-[11px] tabular-nums">
+          <div className="flex items-center gap-2 text-[#F3F4F6]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#22C55E]" />
+            <span className="text-[#6B7280]">BUSQUETS READ</span>
+            <span className="text-[#E5E7EB]">{busquetsRead.headline}</span>
+          </div>
+          <div className="flex items-center gap-3 text-[10px] text-[#6B7280]">
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-2 w-2 rounded-sm border border-[#94A3B8]/60 bg-[#0D0E10]" />
+              Cover Shadow
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-2 w-2 rounded-full border border-[#22C55E]" />
+              Free Man
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="inline-block h-2 w-2 rounded-sm border border-[#38BDF8]/70 bg-[#38BDF8]/20" />
+              Triangle
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#9CA3AF]">
         {selectedPlayer ? (
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="text-[#F3F4F6]">
               Focused #{selectedPlayer.jersey_number ?? selectedPlayer.track_id} (
               {selectedPlayer.role === "goalkeeper"
@@ -403,10 +670,17 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
                 : "Team B"}
               )
             </span>
+            {selectedPlayerZone && (
+              <span className="rounded border border-[#23262B] bg-[#0D0E10] px-1.5 py-0.5 text-[#22C55E]">
+                {selectedPlayerZone.label}
+              </span>
+            )}
             <span>{selectedPlayer.speed_kmh.toFixed(1)} km/h</span>
-            <span>
-              ({selectedPlayer.x_m.toFixed(1)}m, {selectedPlayer.y_m.toFixed(1)}m)
-            </span>
+            {selectedProfile && selectedProfile.zone_path.length > 1 && (
+              <span className="text-[#D1D5DB]">
+                Path: {selectedProfile.zone_path.join(" → ")}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setSelectedTrackId(null)}
@@ -416,13 +690,91 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({ telemetry,
             </button>
           </div>
         ) : (
-          <span>Click any player token on the radar to isolate their trail &amp; live telemetry</span>
+          <span>Click any player token to inspect their live zone, path &amp; movement transitions</span>
         )}
         <span className="text-[#6B7280]">
           Frame Voronoi A {activeFrame.voronoi.team_a_pct.toFixed(1)}% · B{" "}
           {activeFrame.voronoi.team_b_pct.toFixed(1)}%
         </span>
       </div>
+
+      {(showZones || showBusquets) && (
+        <div className="mt-3 border-t border-[#23262B] pt-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+              <span className="font-semibold text-[#F3F4F6]">Player Zone Movements</span>
+              <span className="text-[#38BDF8]">
+                A: Z14 {zonesSummary.team_a.zone14_entries} · HS {zonesSummary.team_a.half_space_runs} · Box{" "}
+                {zonesSummary.team_a.box_entries}
+              </span>
+              <span className="text-[#F97316]">
+                B: Z14 {zonesSummary.team_b.zone14_entries} · HS {zonesSummary.team_b.half_space_runs} · Box{" "}
+                {zonesSummary.team_b.box_entries}
+              </span>
+            </div>
+
+            <div className="inline-flex rounded border border-[#23262B] bg-[#0D0E10] p-0.5 font-mono text-[10px]">
+              {(["all", "A", "B"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setZoneTeamFilter(t)}
+                  className={`rounded px-2 py-0.5 transition ${
+                    zoneTeamFilter === t
+                      ? "bg-[#23262B] text-[#F3F4F6]"
+                      : "text-[#6B7280] hover:text-[#9CA3AF]"
+                  }`}
+                >
+                  {t === "all" ? "All" : `Team ${t}`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visibleTransitions.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 font-mono text-[11px] tabular-nums">
+              {visibleTransitions.slice(0, 12).map((tr, idx) => {
+                const isA = tr.team === "A";
+                const isHighlighted = tr.tag === "zone14_entry" || tr.tag === "box_entry";
+                return (
+                  <button
+                    key={`${tr.frame}-${tr.track_id}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTrackId(tr.track_id);
+                      if (onSeek) onSeek(Math.max(0, tr.timestamp_sec - 0.8));
+                    }}
+                    className={`flex items-center gap-1.5 rounded border px-2 py-1 text-left transition hover:border-[#353A42] hover:bg-[#1C1F24] ${
+                      isHighlighted
+                        ? "border-[#22C55E]/40 bg-[#0D0E10] text-[#F3F4F6]"
+                        : "border-[#23262B] bg-[#0D0E10] text-[#D1D5DB]"
+                    }`}
+                  >
+                    <span className="text-[#6B7280]">{tr.timestamp_sec.toFixed(1)}s</span>
+                    <span className={isA ? "text-[#38BDF8]" : "text-[#F97316]"}>
+                      #{tr.jersey_number ?? tr.track_id}
+                    </span>
+                    <span>
+                      {tr.from_zone} → {tr.to_zone}
+                    </span>
+                    <span
+                      className={`text-[10px] ${
+                        isHighlighted ? "text-[#22C55E]" : "text-[#6B7280]"
+                      }`}
+                    >
+                      {formatTagLabel(tr.tag)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="font-mono text-[11px] text-[#6B7280]">
+              No debounced zone transitions recorded for the current filter.
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

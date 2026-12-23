@@ -33,6 +33,8 @@ const DEFAULT_LAYERS: RenderLayerConfig = {
   velocity_arrows: true,
   officials: false,
   offside_line: false,
+  tactical_zones: false,
+  busquets_lens: false,
 };
 
 export const App: React.FC = () => {

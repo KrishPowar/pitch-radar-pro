@@ -13,6 +13,7 @@ import numpy as np
 from app.config import PITCH, THEME, FifaPitchDimensions
 from app.cv.analytics import FrameAnalytics, normalize_team_code
 from app.cv.team_classifier import TeamPalette
+from app.cv.zones import COL_EDGES_NORM, ROW_EDGES_NORM, analyze_busquets_frame
 
 OFFICIAL_GRAY_BGR: Tuple[int, int, int] = (165, 170, 178)
 
@@ -26,6 +27,9 @@ class RadarLayerOptions:
     velocity_arrows: bool = True
     officials: bool = False
     offside_line: bool = False
+    tactical_zones: bool = False
+    busquets_lens: bool = False
+    team_a_attacks_right: bool = True
 
 
 def split_radar_ball_trail(
@@ -204,6 +208,12 @@ class TacticalRadarRenderer:
             self._draw_voronoi(canvas, analytics)
             self._draw_pitch_lines(canvas)
 
+        if opts.tactical_zones:
+            self._draw_tactical_zones(canvas, team_a_attacks_right=opts.team_a_attacks_right)
+
+        if opts.busquets_lens:
+            self._draw_busquets_lens(canvas, analytics, team_a_attacks_right=opts.team_a_attacks_right)
+
         # 2. Outfield Team Compactness Hulls (>= 5 outfield players only)
         if opts.team_hulls:
             self._draw_team_hull(canvas, analytics.team_a_hull_m, self.palette.team_a_bgr)
@@ -290,6 +300,72 @@ class TacticalRadarRenderer:
         # 7. Live Broadcast HUD Sidebar
         self._draw_hud_sidebar(canvas, analytics, poss_a, poss_b)
         return canvas
+
+    def _draw_tactical_zones(self, canvas: np.ndarray, team_a_attacks_right: bool = True) -> None:
+        L = self.pitch.length_m
+        W = self.pitch.width_m
+        grid_col = (155, 165, 175)
+        for frac in COL_EDGES_NORM[1:-1]:
+            x_m = frac * L if team_a_attacks_right else (1.0 - frac) * L
+            self._draw_dashed_line(canvas, self._m_to_px(x_m, 0.0), self._m_to_px(x_m, W), grid_col, 1, 5)
+        for frac in ROW_EDGES_NORM[1:-1]:
+            y_m = frac * W
+            self._draw_dashed_line(canvas, self._m_to_px(0.0, y_m), self._m_to_px(L, y_m), grid_col, 1, 5)
+
+        overlay = canvas.copy()
+        for col in range(6):
+            for row in range(3):
+                zid = col * 3 + row + 1
+                cx_norm = 0.5 * (COL_EDGES_NORM[col] + COL_EDGES_NORM[col + 1])
+                cy_norm = 0.5 * (ROW_EDGES_NORM[row] + ROW_EDGES_NORM[row + 1])
+                cx_m = cx_norm * L if team_a_attacks_right else (1.0 - cx_norm) * L
+                cy_m = cy_norm * W if team_a_attacks_right else (1.0 - cy_norm) * W
+                if zid == 14:
+                    x0_n, x1_n = COL_EDGES_NORM[col], COL_EDGES_NORM[col + 1]
+                    y0_n, y1_n = ROW_EDGES_NORM[row], ROW_EDGES_NORM[row + 1]
+                    p0 = self._m_to_px(x0_n * L if team_a_attacks_right else (1.0 - x1_n) * L, y0_n * W)
+                    p1 = self._m_to_px(x1_n * L if team_a_attacks_right else (1.0 - x0_n) * L, y1_n * W)
+                    cv2.rectangle(overlay, p0, p1, (90, 175, 115), -1)
+                px, py = self._m_to_px(cx_m, cy_m)
+                cv2.putText(
+                    canvas,
+                    f"Z{zid}",
+                    (px - 10, py + 4),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.30,
+                    (175, 225, 190) if zid == 14 else (140, 150, 155),
+                    1,
+                    cv2.LINE_AA,
+                )
+        cv2.addWeighted(overlay, 0.14, canvas, 0.86, 0.0, dst=canvas)
+
+    def _draw_busquets_lens(
+        self,
+        canvas: np.ndarray,
+        analytics: FrameAnalytics,
+        team_a_attacks_right: bool = True,
+    ) -> None:
+        read = analyze_busquets_frame(analytics, team_a_attacks_right=team_a_attacks_right, pitch=self.pitch)
+        if not read.cover_shadows and not read.triangles and not read.free_men:
+            return
+        overlay = canvas.copy()
+        for cs in read.cover_shadows:
+            poly = np.array([self._m_to_px(x, y) for x, y in cs.polygon_m], dtype=np.int32)
+            cv2.fillPoly(overlay, [poly], (18, 22, 32), lineType=cv2.LINE_AA)
+            cv2.polylines(canvas, [poly], True, (85, 105, 140), 1, cv2.LINE_AA)
+        for tri in read.triangles:
+            poly = np.array([self._m_to_px(x, y) for x, y in tri.points_m], dtype=np.int32)
+            col = self.palette.team_a_bgr if tri.team == "A" else self.palette.team_b_bgr
+            cv2.fillPoly(overlay, [poly], col, lineType=cv2.LINE_AA)
+            cv2.polylines(canvas, [poly], True, col, 1, cv2.LINE_AA)
+        cv2.addWeighted(overlay, 0.24, canvas, 0.76, 0.0, dst=canvas)
+
+        if read.ball_xy is not None:
+            bx, by = self._m_to_px(read.ball_xy[0], read.ball_xy[1])
+            for fm in read.free_men[:1]:
+                fx, fy = self._m_to_px(fm.x_m, fm.y_m)
+                self._draw_dashed_line(canvas, (bx, by), (fx, fy), (95, 220, 125), thickness=2, dash_len=6)
+                cv2.circle(canvas, (fx, fy), 13, (95, 220, 125), 2, cv2.LINE_AA)
 
     def _draw_voronoi(self, canvas: np.ndarray, analytics: FrameAnalytics) -> None:
         grid = analytics.voronoi.ownership_grid

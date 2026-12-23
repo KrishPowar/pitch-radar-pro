@@ -458,6 +458,8 @@ class JobManager:
                     velocity_arrows=request.layers.velocity_arrows,
                     officials=request.layers.officials,
                     offside_line=request.layers.offside_line,
+                    tactical_zones=request.layers.tactical_zones,
+                    busquets_lens=request.layers.busquets_lens,
                 )
 
                 eff_l, eff_w = request.pitch_dimensions.resolved_bounds()

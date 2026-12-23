@@ -7,6 +7,7 @@ ultralytics>=8.3.0
 lap>=0.5.12
 supervision>=0.24.0
 imageio-ffmpeg>=0.5.1
+psutil>=5.9.0
 
 # Backend API & Config (used across Phase 1 config + Phase 2 FastAPI)
 fastapi>=0.115.0

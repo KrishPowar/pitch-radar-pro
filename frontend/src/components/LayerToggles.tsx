@@ -54,6 +54,18 @@ const LAYER_OPTIONS: {
     description: "Directional sprint vectors scaled by speed",
     surface: "Both",
   },
+  {
+    key: "officials",
+    label: "Officials (Referees)",
+    description: "Neutral gray hollow diamonds (excluded from team math)",
+    surface: "Both",
+  },
+  {
+    key: "offside_line",
+    label: "Offside Line",
+    description: "Dynamic second-last defender hairline (analytical indicator)",
+    surface: "Both",
+  },
 ];
 
 export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) => {
@@ -83,6 +95,8 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) 
                 broadcast_ellipses: true,
                 ball_trail: true,
                 velocity_arrows: true,
+                officials: false,
+                offside_line: true,
               })
             }
             className="rounded border border-[#23262B] px-2.5 py-1 text-[#9CA3AF] transition hover:text-[#F3F4F6]"
@@ -100,6 +114,8 @@ export const LayerToggles: React.FC<LayerTogglesProps> = ({ layers, onChange }) 
                 broadcast_ellipses: true,
                 ball_trail: true,
                 velocity_arrows: false,
+                officials: false,
+                offside_line: false,
               })
             }
             className="rounded border border-[#23262B] px-2.5 py-1 text-[#9CA3AF] transition hover:text-[#F3F4F6]"

@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { BenchmarkReport, fetchDemoBenchmark } from "../api/client";
 
 const PIPELINE_STAGES = [
   {
@@ -11,24 +12,24 @@ const PIPELINE_STAGES = [
   },
   {
     index: "02",
-    title: "Grass-Masked Jersey Clustering",
-    stack: "HSV Mask · CIE-Lab K-Means · Majority Vote",
+    title: "First-Class Role & Jersey Separation",
+    stack: "HSV Mask · CIE-Lab K-Means · Role Isolation",
     summary:
-      "Extracts inner torso crops (18–56% height, 24–76% width), strips green turf pixels in HSV with an automatic green-kit fallback, clusters jerseys in perceptually uniform CIE-Lab space, and applies cumulative per-track majority voting to eliminate flicker.",
+      "Classifies detections into player, goalkeeper, referee, assistant_referee, and staff using CIE-Lab centroid distance and pitch-boundary gating. Officials persist in a dedicated telemetry layer (ready for offside_check and foul_proximity hooks) while staying strictly excluded from team math.",
   },
   {
     index: "03",
-    title: "Camera Homography & Pan/Zoom Tracking",
-    stack: "4-Pt DLT · Lucas-Kanade · RANSAC · EMA",
+    title: "Pitch-Line Re-Anchored Homography",
+    stack: "4-Pt DLT · HoughLinesP · Lucas-Kanade · RANSAC",
     summary:
-      "Maps broadcast pixel coordinates onto a regulation 105×68m FIFA pitch. Moving player boxes are masked out before tracking static stadium features with forward-backward Lucas-Kanade optical flow, guarded by RANSAC inlier/determinant/cut filters and projective-safe corner EMA smoothing.",
+      "Maps broadcast coordinates onto a 105×68m FIFA pitch. Moving boxes are masked out while static pitch-line keypoints and goal-line boundaries periodically re-anchor Lucas-Kanade optical flow under RANSAC determinant, perspective-skew, and residual guards.",
   },
   {
     index: "04",
-    title: "Spatial Control & Kinematic Telemetry",
-    stack: "cKDTree Voronoi · ConvexHull · Savitzky-Golay",
+    title: "Glitch-Free Kinematics & Spatial Control",
+    stack: "Tracklet Stitch · SavGol 36.5 km/h · Voronoi",
     summary:
-      "Computes vectorized 210×136 Voronoi territorial pitch control, clipped Voronoi ridges, outfield compactness hulls (m²), line-of-sight passing corridors, cubic-spline ball gap interpolation, and Savitzky-Golay velocities physically capped at 38.0 km/h.",
+      "Stitches short-gap ByteTrack fragments, rejects single-frame velocity/acceleration glitches before smoothing, enforces sustained 0.4s sprint bouts, computes confirmed-ball cumulative & 5s rolling possession, and guards outfield ConvexHull compactness (>= 5 outfield players).",
   },
 ];
 
@@ -41,6 +42,18 @@ const SECURITY_CONTROLS = [
 ];
 
 export const Methodology: React.FC = () => {
+  const [benchmark, setBenchmark] = useState<BenchmarkReport | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchDemoBenchmark().then((data) => {
+      if (active) setBenchmark(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="space-y-10">
       {/* Editorial Intro */}
@@ -79,6 +92,109 @@ export const Methodology: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* Evaluation & Latency Benchmark */}
+      {benchmark && (
+        <section className="rounded-lg border border-[#23262B] bg-[#141619] p-6">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-[#F3F4F6]">
+                Evaluation &amp; Latency Benchmark
+              </h2>
+              <p className="mt-1 font-mono text-xs text-[#9CA3AF]">
+                {benchmark.hardware} · {benchmark.model_source} · Re-ID: {benchmark.reid_mode} · v
+                {benchmark.pipeline_version}
+              </p>
+            </div>
+            <span className="font-mono text-xs tabular-nums text-[#38BDF8]">
+              {benchmark.throughput_fps.toFixed(2)} FPS ({benchmark.total_ms_per_frame.toFixed(1)} ms/frame)
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="overflow-x-auto rounded-md border border-[#23262B] bg-[#0D0E10] lg:col-span-7">
+              <table className="w-full border-collapse text-left font-mono text-xs tabular-nums">
+                <thead className="border-b border-[#23262B] text-[10px] uppercase tracking-wider text-[#6B7280]">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-medium">Pipeline Stage</th>
+                    <th className="px-3.5 py-2.5 text-right font-medium">Latency (ms/frame)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1D2025]">
+                  {Object.entries(benchmark.stages_ms_per_frame).map(([stage, ms]) => (
+                    <tr key={stage}>
+                      <td className="px-3.5 py-2 text-[#D1D5DB]">{stage.replace("_", " / ")}</td>
+                      <td className="px-3.5 py-2 text-right text-[#F3F4F6]">{ms.toFixed(2)} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[#23262B] bg-[#23262B] font-mono tabular-nums lg:col-span-5">
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">Active IDs</div>
+                <div className="mt-1 text-base font-semibold text-[#F3F4F6]">
+                  {benchmark.quality_metrics.active_player_ids}
+                </div>
+              </div>
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">Re-ID Merges</div>
+                <div className="mt-1 text-base font-semibold text-[#38BDF8]">
+                  {benchmark.quality_metrics.reid_merges}
+                </div>
+              </div>
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">Ball Coverage</div>
+                <div className="mt-1 text-base font-semibold text-[#22C55E]">
+                  {benchmark.quality_metrics.ball_coverage_pct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">Homog. Residual</div>
+                <div className="mt-1 text-base font-semibold text-[#F3F4F6]">
+                  {benchmark.quality_metrics.mean_homography_residual_px.toFixed(2)} px
+                </div>
+              </div>
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">Glitches Rejected</div>
+                <div className="mt-1 flex items-baseline gap-1.5">
+                  <span className="text-base font-semibold text-[#F97316]">
+                    {benchmark.quality_metrics.rejected_velocity_outliers}
+                  </span>
+                  {benchmark.quality_metrics.outlier_rejection_pct !== undefined && (
+                    <span className="text-[10px] text-[#6B7280]">
+                      ({benchmark.quality_metrics.outlier_rejection_pct.toFixed(1)}%)
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="bg-[#0D0E10] p-3.5">
+                <div className="text-[10px] uppercase tracking-wider text-[#6B7280]">
+                  {benchmark.peak_vram_mb !== null ? "Peak VRAM / RSS" : "Peak Process RSS"}
+                </div>
+                <div className="mt-1 text-base font-semibold text-[#F3F4F6]">
+                  {benchmark.peak_vram_mb !== null
+                    ? `${benchmark.peak_vram_mb.toFixed(0)} MB VRAM`
+                    : benchmark.peak_rss_mb !== undefined
+                    ? `${benchmark.peak_rss_mb.toFixed(0)} MB`
+                    : benchmark.peak_ram_mb !== undefined
+                    ? `${benchmark.peak_ram_mb.toFixed(0)} MB`
+                    : "—"}
+                </div>
+                {benchmark.peak_python_heap_mb !== undefined && (
+                  <div className="mt-0.5 text-[10px] text-[#6B7280]">
+                    {benchmark.peak_vram_mb !== null && benchmark.peak_rss_mb !== undefined
+                      ? `RSS ${benchmark.peak_rss_mb.toFixed(0)} MB · `
+                      : ""}
+                    Python heap {benchmark.peak_python_heap_mb.toFixed(1)} MB
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Video Encoding & Security Hardening */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">

@@ -1,17 +1,15 @@
-"""Dual-mode YOLO object detector + ByteTrack multi-object tracker.
+"""Dual-mode YOLO object detector + tuned ByteTrack multi-object tracker.
 
-Supports:
-- Custom Roboflow / SoccerNet weights via PLAYER_MODEL_PATH (.env)
-  (classes: player, goalkeeper, referee, ball)
-- Out-of-the-box COCO fallback (auto-downloads yolo11m.pt -> fallback yolov8m.pt)
-  (classes: person -> player, sports ball -> ball)
-- Automatic CUDA detection with FP16 half-precision and clean CPU fallback.
+Provides a clean CLASS_ROLE_MAP adapter so swapping base COCO yolo11m.pt for a fine-tuned
+SoccerNet .pt model maps native player/goalkeeper/referee/assistant_referee/ball classes
+with zero pipeline changes.
 """
 
 from __future__ import annotations
 
 import inspect
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +25,60 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# Clean adapter maps for SoccerNet / Roboflow weights vs base COCO fallback
+SOCCERNET_CLASS_ROLE_MAP: Dict[str, str] = {
+    "player": "player",
+    "players": "player",
+    "goalkeeper": "goalkeeper",
+    "gk": "goalkeeper",
+    "goalie": "goalkeeper",
+    "referee": "referee",
+    "ref": "referee",
+    "main_referee": "referee",
+    "assistant_referee": "assistant_referee",
+    "linesman": "assistant_referee",
+    "staff": "staff",
+    "coach": "staff",
+    "ball": "ball",
+    "football": "ball",
+    "soccer ball": "ball",
+}
+
+COCO_CLASS_ROLE_MAP: Dict[str, str] = {
+    "person": "player",
+    "sports ball": "ball",
+    "ball": "ball",
+}
+
+
+def resolve_class_role_map(
+    model_names: object,
+    detector_mode: str = "coco",
+) -> Tuple[str, Dict[int, str]]:
+    names_raw = model_names or {}
+    if isinstance(names_raw, list):
+        names = {idx: str(name).lower().strip() for idx, name in enumerate(names_raw)}
+    else:
+        names = {int(k): str(v).lower().strip() for k, v in dict(names_raw).items()}
+
+    soccernet_map: Dict[int, str] = {}
+    for cid, cname in names.items():
+        if cname in SOCCERNET_CLASS_ROLE_MAP:
+            soccernet_map[cid] = SOCCERNET_CLASS_ROLE_MAP[cname]
+
+    mode_clean = (detector_mode or "coco").strip().lower()
+    if "player" in soccernet_map.values() or (mode_clean == "football_custom" and soccernet_map):
+        return "football_custom", soccernet_map
+
+    coco_map: Dict[int, str] = {}
+    for cid, cname in names.items():
+        if cname in COCO_CLASS_ROLE_MAP:
+            coco_map[cid] = COCO_CLASS_ROLE_MAP[cname]
+
+    if not coco_map:
+        coco_map = {0: "player", 32: "ball"}
+    return "coco_fallback", coco_map
+
 
 @dataclass
 class TrackedObject:
@@ -34,7 +86,7 @@ class TrackedObject:
 
     bbox: np.ndarray  # shape (4,) float32: [x1, y1, x2, y2]
     confidence: float
-    role: str  # "player" | "goalkeeper" | "referee" | "ball"
+    role: str  # "player" | "goalkeeper" | "referee" | "assistant_referee" | "staff" | "ball"
     track_id: Optional[int] = None
 
     @property
@@ -102,37 +154,47 @@ class _NumpyBoxesAdapter:
 
 
 class _ByteTrackWrapper:
-    """Unified ByteTrack interface supporting both supervision<0.28 and Ultralytics BYTETracker."""
+    """Tuned ByteTrack wrapper supporting both supervision<0.28 and Ultralytics BYTETracker.
 
-    def __init__(self, fps: float) -> None:
+    Uses a generous lost-track buffer (~75-90 frames), higher activation/new-track thresholds,
+    and a minimum_consecutive_frames gate to eliminate ID fragmentation during occlusions & pans.
+    """
+
+    def __init__(self, fps: float, minimum_consecutive_frames: int = 3) -> None:
         fps_int = max(1, int(round(fps)))
+        lost_buffer = int(np.clip(round(fps_int * 3.0), 60, 90))
+        self.min_consecutive = max(1, int(minimum_consecutive_frames))
+        self._seen_counts: Dict[int, int] = defaultdict(int)
+
         if hasattr(sv, "ByteTrack"):
             sig = inspect.signature(sv.ByteTrack.__init__)
             params = sig.parameters
             kwargs: Dict[str, object] = {}
             if "track_activation_threshold" in params:
-                kwargs["track_activation_threshold"] = 0.25
+                kwargs["track_activation_threshold"] = 0.32
             elif "track_thresh" in params:
-                kwargs["track_thresh"] = 0.25
+                kwargs["track_thresh"] = 0.32
             if "lost_track_buffer" in params:
-                kwargs["lost_track_buffer"] = max(25, int(fps_int * 1.5))
+                kwargs["lost_track_buffer"] = lost_buffer
             elif "track_buffer" in params:
-                kwargs["track_buffer"] = max(25, int(fps_int * 1.5))
+                kwargs["track_buffer"] = lost_buffer
             if "minimum_matching_threshold" in params:
-                kwargs["minimum_matching_threshold"] = 0.8
+                kwargs["minimum_matching_threshold"] = 0.85
             elif "match_thresh" in params:
-                kwargs["match_thresh"] = 0.8
+                kwargs["match_thresh"] = 0.85
+            if "minimum_consecutive_frames" in params:
+                kwargs["minimum_consecutive_frames"] = self.min_consecutive
             if "frame_rate" in params:
                 kwargs["frame_rate"] = fps_int
             self._sv_tracker = sv.ByteTrack(**kwargs)
             self._ultra_tracker = None
         else:
             args = SimpleNamespace(
-                track_high_thresh=0.25,
-                track_low_thresh=0.10,
-                new_track_thresh=0.25,
-                track_buffer=max(30, int(fps_int * 1.5)),
-                match_thresh=0.80,
+                track_high_thresh=0.32,
+                track_low_thresh=0.12,
+                new_track_thresh=0.38,
+                track_buffer=lost_buffer,
+                match_thresh=0.85,
                 fuse_score=True,
             )
             self._sv_tracker = None
@@ -158,6 +220,17 @@ class _ByteTrackWrapper:
             return sv.Detections.empty()
 
         tracks = np.asarray(tracks, dtype=np.float32)
+        keep_mask: List[bool] = []
+        for row in tracks:
+            tid = int(row[4])
+            self._seen_counts[tid] += 1
+            keep_mask.append(self._seen_counts[tid] >= self.min_consecutive)
+
+        keep = np.array(keep_mask, dtype=bool)
+        if not np.any(keep):
+            return sv.Detections.empty()
+
+        tracks = tracks[keep]
         out = sv.Detections(
             xyxy=tracks[:, :4],
             confidence=tracks[:, 5],
@@ -167,26 +240,8 @@ class _ByteTrackWrapper:
         return out
 
 
-def _create_bytetrack(fps: float) -> _ByteTrackWrapper:
-    """Instantiate ByteTrack wrapper cleanly across supervision/ultralytics versions."""
-    return _ByteTrackWrapper(fps=fps)
-
-
 class FootballDetector:
     """Dual-mode YOLO + ByteTrack detector for football broadcast footage."""
-
-    SOCCERNET_KEYWORDS = {
-        "player": "player",
-        "players": "player",
-        "goalkeeper": "goalkeeper",
-        "gk": "goalkeeper",
-        "goalie": "goalkeeper",
-        "referee": "referee",
-        "ref": "referee",
-        "ball": "ball",
-        "football": "ball",
-        "soccer ball": "ball",
-    }
 
     def __init__(
         self,
@@ -206,15 +261,18 @@ class FootballDetector:
         self.ball_conf = settings.ball_conf_threshold if ball_conf is None else ball_conf
         self.iou_threshold = settings.iou_threshold if iou_threshold is None else iou_threshold
 
-        self.model, self.model_source = self._load_model(model_path or settings.player_model_path)
-        self.model_mode, self.class_role_map = self._inspect_classes()
+        configured_path = model_path or settings.detector_model_path or settings.player_model_path
+        self.model, self.model_source = self._load_model(configured_path)
+        self.model_mode, self.class_role_map = resolve_class_role_map(
+            getattr(self.model, "names", {}),
+            detector_mode=settings.detector_mode,
+        )
         self.target_class_ids: List[int] = sorted(self.class_role_map.keys())
 
-        self.tracker = _create_bytetrack(fps=fps)
+        self.tracker = _ByteTrackWrapper(fps=fps)
         self._last_ball_center: Optional[np.ndarray] = None
 
     def _load_model(self, configured_path: str) -> Tuple[YOLO, str]:
-        """Load custom .pt weights if present, else auto-download yolo11m.pt (fallback yolov8m.pt)."""
         cleaned = (configured_path or "").strip()
         if cleaned:
             candidate = Path(cleaned)
@@ -222,7 +280,7 @@ class FootballDetector:
                 logger.info("Loading custom player model from %s", candidate)
                 return YOLO(str(candidate)), str(candidate)
             logger.warning(
-                "Configured PLAYER_MODEL_PATH '%s' does not exist. Falling back to %s.",
+                "Configured PLAYER_MODEL_PATH '%s' not found. Falling back to %s.",
                 cleaned,
                 settings.default_yolo_model,
             )
@@ -238,38 +296,8 @@ class FootballDetector:
             "Unable to load any YOLO model (tried custom path, yolo11m.pt, and yolov8m.pt)."
         )
 
-    def _inspect_classes(self) -> Tuple[str, Dict[int, str]]:
-        """Auto-detect SoccerNet custom classes vs COCO fallback."""
-        names_raw = getattr(self.model, "names", {}) or {}
-        if isinstance(names_raw, list):
-            names = {idx: str(name).lower().strip() for idx, name in enumerate(names_raw)}
-        else:
-            names = {int(k): str(v).lower().strip() for k, v in names_raw.items()}
-
-        soccernet_map: Dict[int, str] = {}
-        for cid, cname in names.items():
-            if cname in self.SOCCERNET_KEYWORDS:
-                soccernet_map[cid] = self.SOCCERNET_KEYWORDS[cname]
-
-        if "player" in soccernet_map.values():
-            return "soccernet", soccernet_map
-
-        # COCO fallback: person (0), sports ball (32)
-        coco_map: Dict[int, str] = {}
-        for cid, cname in names.items():
-            if cname == "person":
-                coco_map[cid] = "player"
-            elif cname in ("sports ball", "ball"):
-                coco_map[cid] = "ball"
-
-        if not coco_map:
-            coco_map = {0: "player", 32: "ball"}
-
-        return "coco_fallback", coco_map
-
     def reset_tracker(self, fps: float) -> None:
-        """Reset ByteTrack state between clips."""
-        self.tracker = _create_bytetrack(fps=fps)
+        self.tracker = _ByteTrackWrapper(fps=fps)
         self._last_ball_center = None
 
     def detect_and_track(self, frame_bgr: np.ndarray, frame_idx: int) -> FrameDetections:
@@ -315,7 +343,6 @@ class FootballDetector:
             if role == "ball":
                 if conf < self.ball_conf:
                     continue
-                # Sanity check: ball must be compact & roughly square
                 max_ball_dim = max(24.0, 0.085 * frame_h)
                 aspect = bw / bh
                 if bw > max_ball_dim or bh > max_ball_dim or not (0.45 <= aspect <= 2.2):
@@ -326,9 +353,8 @@ class FootballDetector:
             else:
                 if conf < self.player_conf:
                     continue
-                # Reject microscopic noise or ultra-wide non-human banners
                 aspect = bw / bh
-                if bh < 12.0 or bw > 0.35 * frame_w or not (0.14 <= aspect <= 2.1):
+                if bh < 14.0 or bw > 0.30 * frame_w or not (0.14 <= aspect <= 1.9):
                     continue
                 player_boxes.append(bbox)
                 player_confs.append(float(conf))
@@ -366,7 +392,6 @@ class FootballDetector:
         frame_w: int,
         frame_h: int,
     ) -> Optional[TrackedObject]:
-        """Select the highest-score ball candidate using confidence + spatial continuity."""
         if not candidates:
             return None
 

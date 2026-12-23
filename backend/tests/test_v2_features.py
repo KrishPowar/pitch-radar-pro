@@ -1,0 +1,433 @@
+from __future__ import annotations
+
+import numpy as np
+
+from app.config import PITCH
+from app.cv.analytics import (
+    BallFrameState,
+    FrameAnalytics,
+    OfficialFrameState,
+    PlayerFrameState,
+    TacticalAnalysisResult,
+    VoronoiFrameResult,
+    compute_voronoi_pitch_control,
+)
+from app.cv.homography import compute_homography
+from app.cv.tactical_events import (
+    OFFSIDE_DISCLAIMER,
+    TacticalEventsAnalyzer,
+    compute_second_last_defender_x,
+    compute_xt_pitch_control,
+    count_defenders_bypassed,
+    project_offside_line_to_image,
+)
+
+
+def _dummy_box() -> np.ndarray:
+    return np.array([100.0, 100.0, 130.0, 180.0], dtype=np.float32)
+
+
+def test_offside_line_second_last_defender_and_inverse_projection_bounds() -> None:
+    box = _dummy_box()
+    players = [
+        PlayerFrameState(1, "goalkeeper", "B", box, 102.0, 34.0),
+        PlayerFrameState(2, "player", "B", box, 84.5, 25.0),
+        PlayerFrameState(3, "player", "B", box, 78.0, 42.0),
+        PlayerFrameState(10, "player", "A", box, 86.0, 30.0),
+    ]
+    def_x = compute_second_last_defender_x(players, defending_team="B", defending_goal_on_left=False)
+    assert def_x == 84.5
+
+    # When GK pushes upfield ahead of a defender, two deepest players determine the line
+    players_gk_out = [
+        PlayerFrameState(1, "goalkeeper", "B", box, 72.0, 34.0),
+        PlayerFrameState(2, "player", "B", box, 95.0, 25.0),
+        PlayerFrameState(3, "player", "B", box, 88.0, 42.0),
+    ]
+    assert compute_second_last_defender_x(players_gk_out, "B", defending_goal_on_left=False) == 88.0
+
+    # Inverse homography projection must stay strictly inside image frame bounds
+    img_pts = [(160.0, 100.0), (1120.0, 100.0), (1240.0, 680.0), (40.0, 680.0)]
+    pitch_pts = [(0.0, 0.0), (PITCH.length_m, 0.0), (PITCH.length_m, PITCH.width_m), (0.0, PITCH.width_m)]
+    H = compute_homography(img_pts, pitch_pts)
+    seg = project_offside_line_to_image(84.5, H, frame_shape=(720, 1280), pitch=PITCH)
+    assert seg is not None
+    (x0, y0), (x1, y1) = seg
+    assert 0 <= x0 < 1280 and 0 <= x1 < 1280
+    assert 0 <= y0 < 720 and 0 <= y1 < 720
+
+    # Singular matrix must safely return None instead of crashing
+    assert project_offside_line_to_image(84.5, np.zeros((3, 3)), frame_shape=(720, 1280)) is None
+
+
+def test_xt_pitch_control_weights_central_attacking_zone_over_own_corner() -> None:
+    # Equal-area grids: Team A owns opponent central box/Zone 14; Team B owns equal area in its own corner
+    grid = np.zeros((80, 120), dtype=np.uint8)
+    # Team A attacks right (+x): occupies x in [100..119], y in [30..49] (20x20 = 400 cells in Zone 14 / penalty area)
+    grid[30:50, 100:120] = 1
+    # Team B attacks left (-x): occupies x in [100..119], y in [0..19] (20x20 = 400 cells in Team B's OWN defensive corner!)
+    grid[0:20, 100:120] = 2
+
+    xt_a, xt_b = compute_xt_pitch_control(grid, team_a_attacks_right=True)
+    assert xt_a > 85.0
+    assert xt_b < 15.0
+    assert abs((xt_a + xt_b) - 100.0) < 0.2
+
+
+def test_pass_detection_defenders_bypassed_press_and_stoppage_ref_dist() -> None:
+    assert count_defenders_bypassed(40.0, 68.0, [35.0, 48.0, 56.0, 64.0, 75.0], attacks_right=True) == 3
+    assert count_defenders_bypassed(68.0, 40.0, [48.0, 56.0], attacks_right=True) == 0
+
+    fps = 25.0
+    box = _dummy_box()
+    frames: list[FrameAnalytics] = []
+
+    for f in range(90):
+        ts = round(f / fps, 3)
+        # Setup: Team A attacks right, Team B attacks left
+        if f < 20:
+            # Confirmed possession by Team A #1 at x=38m, ball progresses forward to trigger pass
+            carrier_id = 1
+            ball_x, ball_y, ball_spd = 38.5 + f * 0.15, 34.0, 18.0
+            p1 = PlayerFrameState(1, "player", "A", box, 38.0, 34.0, vx_mps=1.0, vy_mps=0.0, speed_kmh=3.6)
+            p2 = PlayerFrameState(2, "player", "A", box, 62.0, 32.0, vx_mps=2.0, vy_mps=0.0, speed_kmh=7.2)
+            # Offside attacker #3 past second-last defender #12 (at x=76m)
+            p3 = PlayerFrameState(3, "player", "A", box, 80.5, 28.0, vx_mps=3.0, vy_mps=0.0, speed_kmh=10.8)
+            # Two Team B outfielders between 38m and 62m (will be bypassed!)
+            b11 = PlayerFrameState(11, "player", "B", box, 46.0, 30.0, vx_mps=-0.5, vy_mps=0.0, speed_kmh=1.8)
+            b12 = PlayerFrameState(12, "player", "B", box, 55.0, 38.0, vx_mps=-0.5, vy_mps=0.0, speed_kmh=1.8)
+            b13 = PlayerFrameState(13, "player", "B", box, 76.0, 34.0, vx_mps=0.0, vy_mps=0.0, speed_kmh=0.0)
+            b_gk = PlayerFrameState(14, "goalkeeper", "B", box, 100.0, 34.0, vx_mps=0.0, vy_mps=0.0, speed_kmh=0.0)
+            a_gk = PlayerFrameState(9, "goalkeeper", "A", box, 5.0, 34.0, vx_mps=0.0, vy_mps=0.0, speed_kmh=0.0)
+            players = [a_gk, p1, p2, p3, b11, b12, b13, b_gk]
+            in_poss = "A"
+        elif f < 55:
+            # Confirmed pass received by Team A #2 at x=62m (24m pass, 2 opponents bypassed: #11 & #12)
+            # Plus sustained pressing trigger: b11 & b12 close within 3.5m at 4.0 m/s for >0.35s
+            carrier_id = 2
+            ball_x, ball_y, ball_spd = 62.2, 32.0, 10.0
+            p1 = PlayerFrameState(1, "player", "A", box, 42.0, 34.0, vx_mps=1.0, vy_mps=0.0, speed_kmh=3.6)
+            p2 = PlayerFrameState(2, "player", "A", box, 62.0, 32.0, vx_mps=0.5, vy_mps=0.0, speed_kmh=1.8)
+            p3 = PlayerFrameState(3, "player", "A", box, 74.0, 28.0, vx_mps=1.0, vy_mps=0.0, speed_kmh=3.6)
+            b11 = PlayerFrameState(11, "player", "B", box, 58.8, 31.5, vx_mps=4.2, vy_mps=0.6, speed_kmh=15.3)
+            b12 = PlayerFrameState(12, "player", "B", box, 65.2, 33.0, vx_mps=-4.0, vy_mps=-1.2, speed_kmh=15.0)
+            b13 = PlayerFrameState(13, "player", "B", box, 76.0, 34.0, vx_mps=0.0, vy_mps=0.0, speed_kmh=0.0)
+            b_gk = PlayerFrameState(14, "goalkeeper", "B", box, 100.0, 34.0)
+            a_gk = PlayerFrameState(9, "goalkeeper", "A", box, 5.0, 34.0)
+            players = [a_gk, p1, p2, p3, b11, b12, b13, b_gk]
+            in_poss = "A"
+        else:
+            # Stoppage clash at f >= 60: p2 & b11 converge to 0.9m with abrupt speed drop (20 -> 2 km/h) and stalled ball
+            carrier_id = None
+            ball_x, ball_y, ball_spd = 62.0, 32.0, 1.0
+            spd_now = 22.0 if f < 62 else 2.0
+            sep = 3.0 if f < 62 else 0.9
+            p1 = PlayerFrameState(1, "player", "A", box, 42.0, 34.0)
+            p2 = PlayerFrameState(2, "player", "A", box, 62.0, 32.0, speed_kmh=spd_now)
+            p3 = PlayerFrameState(3, "player", "A", box, 74.0, 28.0)
+            b11 = PlayerFrameState(11, "player", "B", box, 62.0 + sep, 32.0, speed_kmh=spd_now)
+            b12 = PlayerFrameState(12, "player", "B", box, 68.0, 34.0)
+            b13 = PlayerFrameState(13, "player", "B", box, 76.0, 34.0)
+            b_gk = PlayerFrameState(14, "goalkeeper", "B", box, 100.0, 34.0)
+            a_gk = PlayerFrameState(9, "goalkeeper", "A", box, 5.0, 34.0)
+            players = [a_gk, p1, p2, p3, b11, b12, b13, b_gk]
+            in_poss = "A"
+
+        official = OfficialFrameState(track_id=90, role="referee", frame=f, timestamp_sec=ts, x_m=62.45, y_m=42.0, speed_kmh=5.0, bbox=box)
+        vor = compute_voronoi_pitch_control([(p.x_m, p.y_m, p.team) for p in players], grid_w=60, grid_h=40)
+        frames.append(
+            FrameAnalytics(
+                frame_idx=f,
+                timestamp_sec=ts,
+                players=players,
+                officials=[official],
+                ball=BallFrameState(valid=True, interpolated=False, x_m=ball_x, y_m=ball_y, speed_kmh=ball_spd),
+                voronoi=vor,
+                team_a_hull_m=None,
+                team_a_hull_area_m2=None,
+                team_b_hull_m=None,
+                team_b_hull_area_m2=None,
+                passing_lanes=[],
+                in_possession_team=in_poss,
+                ball_carrier_id=carrier_id,
+            )
+        )
+
+    dummy_analysis = TacticalAnalysisResult(
+        frames=frames,
+        officials_records=[],
+        officials_summary={"referees": 1, "assistant_referees": 0, "total_officials": 1, "staff_filtered": 0, "official_track_ids": [90]},
+        sprint_leaderboard=[],
+        possession_timeline=[],
+        team_a_summary={},
+        team_b_summary={},
+        heatmaps={},
+        passing_lanes_summary={},
+        outlier_velocity_samples_rejected=0,
+        stitched_tracklets_count=0,
+        active_player_tracks_count=8,
+        events=[],
+    )
+
+    ev_res = TacticalEventsAnalyzer().analyze(dummy_analysis, fps=fps, pitch=PITCH)
+    ev_types = {e["event_type"] for e in ev_res.events}
+
+    assert "offside_flag" in ev_types
+    offside_ev = next(e for e in ev_res.events if e["event_type"] == "offside_flag")
+    assert offside_ev["details"]["disclaimer"] == OFFSIDE_DISCLAIMER
+
+    assert "pass_event" in ev_types
+    team_a_net = ev_res.pass_network["team_a"]
+    assert team_a_net["total_passes"] == 1
+    assert team_a_net["total_defenders_bypassed"] == 2
+    assert len(team_a_net["edges"]) == 1
+    assert team_a_net["edges"][0]["from_track_id"] == 1
+    assert team_a_net["edges"][0]["to_track_id"] == 2
+
+    assert "press_trigger" in ev_types
+    assert "stoppage_proximity" in ev_types
+    stop_ev = next(e for e in ev_res.events if e["event_type"] == "stoppage_proximity")
+    # Clash midpoint is (62.45, 32.0), official at (62.45, 42.0) -> exact ref_dist_m == 10.0m
+    assert stop_ev["details"]["ref_dist_m"] == 10.0
+
+    moment_types = {m["moment_type"] for m in ev_res.moments}
+    assert "tightest_press" in moment_types
+    assert "top_bypass_pass" in moment_types
+    assert "stoppage_proximity" in moment_types
+
+
+def test_reid_histogram_merge_and_cross_team_rejection() -> None:
+    import cv2
+    from app.cv.reid import CrossExitReIDMatcher, extract_multiband_histogram
+
+    frame = np.full((540, 960, 3), (45, 130, 50), dtype=np.uint8)
+    # Draw player jersey (blue top, white shorts) near right edge
+    cv2.rectangle(frame, (820, 180), (870, 260), (220, 75, 25), -1)
+    cv2.rectangle(frame, (820, 260), (870, 320), (242, 242, 245), -1)
+    bbox_exit = np.array([815.0, 165.0, 875.0, 335.0], dtype=np.float32)
+    desc = extract_multiband_histogram(frame, bbox_exit)
+    assert desc is not None
+    assert abs(float(np.linalg.norm(desc)) - 1.0) < 1e-4
+
+    raw_frames: list[list[dict[str, object]]] = [[] for _ in range(120)]
+    for f in range(20):
+        raw_frames[f].append({"track_id": 1, "role": "player", "team": "A", "bbox": bbox_exit, "x_m": 82.0, "y_m": 20.0})
+    # Track 2 re-enters 80 frames later near same edge with matching (role, team) & descriptor -> MUST MERGE
+    for f in range(100, 120):
+        raw_frames[f].append({"track_id": 2, "role": "player", "team": "A", "bbox": bbox_exit, "x_m": 84.0, "y_m": 21.0})
+        # Track 3 has identical descriptor but DIFFERENT team -> MUST NEVER MERGE
+        raw_frames[f].append({"track_id": 3, "role": "player", "team": "B", "bbox": bbox_exit, "x_m": 83.0, "y_m": 20.5})
+        # Track 4 has identical descriptor & team None but DIFFERENT role (referee) -> MUST NEVER MERGE
+        raw_frames[f].append({"track_id": 4, "role": "referee", "team": None, "bbox": bbox_exit, "x_m": 83.0, "y_m": 20.5})
+
+    matcher = CrossExitReIDMatcher(mode="histogram", max_gap_frames=150, min_cosine_sim=0.78)
+    remapped, merges = matcher.relink_tracks(
+        raw_frame_entities=raw_frames,
+        track_descriptors={1: [desc], 2: [desc], 3: [desc], 4: [desc]},
+        fps=25.0,
+        frame_shape=(540, 960),
+    )
+    assert merges == 1
+    ids_end = {int(r["track_id"]) for r in remapped[110]}
+    assert 1 in ids_end
+    assert 2 not in ids_end
+    assert 3 in ids_end
+    assert 4 in ids_end
+
+
+def test_jersey_ocr_majority_voting_and_fallback() -> None:
+    from app.cv.jersey_ocr import JerseyNumberVoter, JerseyOCRRunner
+
+    voter = JerseyNumberVoter(min_confidence=0.65, min_votes=2)
+    # Track 10: 2 confident "10" + 1 low-confidence "18" + 1 noisy "7" -> resolves to 10
+    voter.add_observation(10, "10", 0.91)
+    voter.add_observation(10, "10", 0.84)
+    voter.add_observation(10, "18", 0.42)
+    voter.add_observation(10, "7", 0.72)
+    # Track 11: only 1 observation -> fails min_votes=2 (falls back to #track_id)
+    voter.add_observation(11, "9", 0.88)
+    # Track 12: invalid number 0 and 150 -> ignored
+    voter.add_observation(12, "0", 0.95)
+    voter.add_observation(12, "0", 0.95)
+
+    resolved = voter.resolve_numbers()
+    assert resolved == {10: 10}
+    assert 11 not in resolved
+    assert 12 not in resolved
+
+    # Disabled runner must cleanly return empty dict with zero ML dependency overhead
+    runner = JerseyOCRRunner(enabled=False)
+    assert runner.resolve_all() == {}
+
+
+def test_pipeline_version_health_and_legacy_telemetry_compatibility(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from app.schemas import TelemetryExport
+
+    app = create_app(data_dir=tmp_path / "v2_health_data")
+    with TestClient(app) as client:
+        res = client.get("/api/health")
+        assert res.status_code == 200
+        assert res.json()["pipeline_version"] == "2.0"
+
+    # Legacy v1.0 telemetry payload (missing pipeline_version, events, moments, pass_network, officials)
+    legacy_payload = {
+        "metadata": {
+            "width": 1280,
+            "height": 720,
+            "fps": 25.0,
+            "frame_count": 1,
+            "duration_sec": 0.04,
+            "pitch_length_m": 105.0,
+            "pitch_width_m": 68.0,
+            "device": "cpu",
+            "model_mode": "coco_fallback",
+            "model_source": "yolo11m.pt",
+            "calibration_mode": "auto",
+            "calibration_image_points": [[0, 0], [10, 0], [10, 10], [0, 10]],
+            "calibration_pitch_points": [[0, 0], [105, 0], [105, 68], [0, 68]],
+            "layers": {
+                "voronoi": True,
+                "passing_lanes": True,
+                "team_hulls": True,
+                "speed_tags": True,
+                "broadcast_ellipses": True,
+                "ball_trail": True,
+                "velocity_arrows": True,
+            },
+        },
+        "teams": {
+            "team_a": {
+                "label": "Team A",
+                "color_rgb": [56, 189, 248],
+                "color_hex": "#38BDF8",
+                "avg_voronoi_control_pct": 52.0,
+                "possession_pct": 55.0,
+                "avg_compactness_m2": 800.0,
+                "total_distance_m": 100.0,
+            },
+            "team_b": {
+                "label": "Team B",
+                "color_rgb": [249, 115, 22],
+                "color_hex": "#F97316",
+                "avg_voronoi_control_pct": 48.0,
+                "possession_pct": 45.0,
+                "avg_compactness_m2": 820.0,
+                "total_distance_m": 95.0,
+            },
+        },
+        "possession_timeline": [
+            {
+                "timestamp_sec": 0.0,
+                "team_a_possession_pct": 55.0,
+                "team_b_possession_pct": 45.0,
+                "team_a_voronoi_pct": 52.0,
+                "team_b_voronoi_pct": 48.0,
+                "in_possession_team": "A",
+            }
+        ],
+        "sprint_leaderboard": [],
+        "heatmaps": {"grid_w": 2, "grid_h": 2, "team_a": [[0, 0], [0, 0]], "team_b": [[0, 0], [0, 0]], "ball": [[0, 0], [0, 0]]},
+        "passing_lanes_summary": {"team_a_open_lanes": 0, "team_b_open_lanes": 0, "team_a_tight_lanes": 0, "team_b_tight_lanes": 0},
+        "frames": [
+            {
+                "frame_idx": 0,
+                "timestamp_sec": 0.0,
+                "ball": {"valid": False, "interpolated": False, "x_m": None, "y_m": None, "speed_kmh": 0.0},
+                "voronoi": {"team_a_pct": 52.0, "team_b_pct": 48.0},
+                "players": [],
+            }
+        ],
+    }
+    parsed = TelemetryExport.model_validate(legacy_payload)
+    assert parsed.events == []
+    assert parsed.moments == []
+    assert parsed.officials == []
+    assert parsed.pass_network is None
+
+
+def test_pitch_preset_scaling_and_http_400_validation(tmp_path) -> None:
+    import pytest
+    from fastapi.testclient import TestClient
+    from app.config import build_pitch_dimensions, build_pitch_landmarks
+    from app.cv.radar_renderer import TacticalRadarRenderer
+    from app.cv.team_classifier import TeamClassifier
+    from app.main import create_app
+
+    p7 = build_pitch_dimensions("7v7")
+    assert (p7.length_m, p7.width_m) == (60.0, 40.0)
+    lm7 = build_pitch_landmarks(p7)
+    assert lm7["center_spot"] == (30.0, 20.0)
+    assert lm7["top_right_corner"] == (60.0, 0.0)
+
+    p5 = build_pitch_dimensions("5v5")
+    assert (p5.length_m, p5.width_m) == (40.0, 20.0)
+    vor5 = compute_voronoi_pitch_control([(10.0, 10.0, "A"), (30.0, 10.0, "B")], pitch=p5)
+    assert abs(vor5.team_a_pct - 50.0) < 2.0
+
+    # Radar renderer initializes and scales cleanly for 5v5 custom geometry
+    palette = TeamClassifier().palette
+    renderer = TacticalRadarRenderer(palette=palette, output_width=960, radar_panel_height=360, pitch=p5)
+    assert renderer.pitch.length_m == 40.0
+    assert renderer.pitch.width_m == 20.0
+
+    with pytest.raises(ValueError):
+        build_pitch_dimensions("custom", length_m=15.0, width_m=40.0)
+    with pytest.raises(ValueError):
+        build_pitch_dimensions("custom", length_m=100.0, width_m=100.0)
+
+    app = create_app(data_dir=tmp_path / "pitch_api_data")
+    with TestClient(app) as client:
+        ok_7v7 = client.get("/api/landmarks?preset=7v7")
+        assert ok_7v7.status_code == 200
+        assert ok_7v7.json()["length_m"] == 60.0
+        assert ok_7v7.json()["width_m"] == 40.0
+
+        bad_len = client.get("/api/landmarks?preset=custom&length_m=12&width_m=40")
+        assert bad_len.status_code == 400
+
+        bad_wid = client.get("/api/landmarks?preset=custom&length_m=80&width_m=95")
+        assert bad_wid.status_code == 400
+
+        bad_proc = client.post(
+            "/api/process/0123456789abcdef0123456789abcdef",
+            json={
+                "calibration": {"mode": "auto"},
+                "pitch_dimensions": {"preset": "custom", "length_m": 150.0, "width_m": 50.0},
+            },
+        )
+        assert bad_proc.status_code == 400
+
+
+def test_shot_cut_filter_velocity_pitch_control_and_formation_inference() -> None:
+    from app.cv.analytics import compute_velocity_pitch_control
+    from app.cv.shot_detector import BroadcastShotFilter
+    from app.cv.tactical_events import infer_team_formation
+
+    # 1. BroadcastShotFilter flags green wide pitch as tactical and dark/crowd close-up as non-tactical + cut
+    sf = BroadcastShotFilter()
+    wide_frame = np.full((360, 640, 3), (45, 135, 50), dtype=np.uint8)
+    close_up = np.full((360, 640, 3), (30, 32, 165), dtype=np.uint8)
+    s1 = sf.evaluate(wide_frame)
+    s2 = sf.evaluate(close_up)
+    assert s1.is_tactical_wide is True
+    assert s1.is_scene_cut is False
+    assert s2.is_tactical_wide is False
+    assert s2.is_scene_cut is True
+    assert sf.scene_cuts_detected == 1
+    assert sf.non_tactical_frames == 1
+
+    # 2. Velocity-aware pitch control shifts ownership ahead of a sprinting player
+    static_res = compute_velocity_pitch_control([(52.5, 34.0, "A", 0.0, 0.0), (52.5, 34.0, "B", 0.0, 0.0)], grid_w=60, grid_h=40)
+    sprint_res = compute_velocity_pitch_control([(48.0, 34.0, "A", 8.0, 0.0), (57.0, 34.0, "B", -1.0, 0.0)], grid_w=60, grid_h=40)
+    assert sprint_res.team_a_pct > 50.0
+    assert abs((static_res.team_a_pct + static_res.team_b_pct) - 100.0) < 0.1
+
+    # 3. Formation inference detects 4-3-3 when 10 outfielders visible and returns None on partial view (<7)
+    xs_433 = [20.0, 21.0, 20.5, 22.0, 46.0, 47.0, 45.5, 72.0, 74.0, 73.0]
+    assert infer_team_formation(xs_433, attacks_right=True) == "4-3-3"
+    assert infer_team_formation([20.0, 40.0, 60.0, 80.0], attacks_right=True) is None
+
+
+

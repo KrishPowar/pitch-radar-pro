@@ -1,0 +1,7 @@
+# Optional GPU / Local ML dependencies (NEVER required by the hosted CPU backend).
+# Install locally on CUDA machines to unlock REID_MODE=deep and ENABLE_JERSEY_OCR=true:
+#   pip install -r requirements-ml.txt
+
+torchvision>=0.19.0
+easyocr>=1.7.1
+onnxruntime-gpu>=1.19.0

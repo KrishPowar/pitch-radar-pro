@@ -23,7 +23,14 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.config import FIFA_LANDMARKS_M, PITCH, settings
+from app.config import (
+    FIFA_LANDMARKS_M,
+    PIPELINE_VERSION,
+    PITCH,
+    build_pitch_dimensions,
+    build_pitch_landmarks,
+    settings,
+)
 from app.cv.detector import resolve_compute_device
 from app.jobs import JobManager
 from app.schemas import (
@@ -93,7 +100,7 @@ def create_app(
     app = FastAPI(
         title="PitchRadar Pro API",
         description="Broadcast-grade Football Tactical Intelligence Platform API",
-        version="1.0.0",
+        version="2.0.0",
         lifespan=lifespan,
     )
     app.state.job_manager = manager
@@ -155,9 +162,10 @@ def create_app(
         except Exception:  # noqa: BLE001
             ffmpeg_ok = False
 
+        custom_model_cfg = (settings.detector_model_path or settings.player_model_path).strip()
         active_player_model = (
-            Path(settings.player_model_path.strip()).name
-            if settings.player_model_path.strip() and Path(settings.player_model_path.strip()).exists()
+            Path(custom_model_cfg).name
+            if custom_model_cfg and Path(custom_model_cfg).exists()
             else settings.default_yolo_model
         )
         active_kp_model = (
@@ -168,6 +176,7 @@ def create_app(
 
         return HealthResponse(
             status="ok",
+            pipeline_version=PIPELINE_VERSION,
             device=device,
             cuda_available=device.startswith("cuda"),
             gpu_name=gpu_name,
@@ -178,11 +187,20 @@ def create_app(
         )
 
     @app.get("/api/landmarks", response_model=PitchLandmarksResponse, tags=["Calibration"])
-    def get_pitch_landmarks() -> PitchLandmarksResponse:
+    def get_pitch_landmarks(
+        preset: str = Query(default="11v11"),
+        length_m: Optional[float] = Query(default=None),
+        width_m: Optional[float] = Query(default=None),
+    ) -> PitchLandmarksResponse:
+        try:
+            pitch = build_pitch_dimensions(preset=preset, length_m=length_m, width_m=width_m)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return PitchLandmarksResponse(
-            length_m=PITCH.length_m,
-            width_m=PITCH.width_m,
-            landmarks=FIFA_LANDMARKS_M,
+            preset=pitch.preset,  # type: ignore[arg-type]
+            length_m=pitch.length_m,
+            width_m=pitch.width_m,
+            landmarks=build_pitch_landmarks(pitch),
         )
 
     @app.post("/api/upload", response_model=UploadResponse, tags=["Jobs"])
@@ -286,6 +304,22 @@ def create_app(
             )
 
         req = request or ProcessJobRequest()
+        try:
+            eff_l, eff_w = req.pitch_dimensions.resolved_bounds()
+            pitch_dims = build_pitch_dimensions(
+                preset=req.pitch_dimensions.preset,
+                length_m=eff_l,
+                width_m=eff_w,
+            )
+            if req.calibration.mode == "manual":
+                for x_m, y_m in req.calibration.pitch_points:
+                    if not (-5.0 <= x_m <= pitch_dims.length_m + 5.0 and -5.0 <= y_m <= pitch_dims.width_m + 5.0):
+                        raise ValueError(
+                            f"Calibration point ({x_m}, {y_m}) out of pitch bounds [0..{pitch_dims.length_m}] x [0..{pitch_dims.width_m}]."
+                        )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         try:
             record = manager.start_processing(job_id=safe_id, request=req)
             return record.to_status_response()

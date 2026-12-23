@@ -7,6 +7,7 @@ import logging
 import subprocess
 import tempfile
 import time
+from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -15,17 +16,22 @@ import cv2
 import imageio_ffmpeg
 import numpy as np
 
-from app.config import PITCH, settings
+from app.config import PIPELINE_VERSION, PITCH, FifaPitchDimensions, settings
 from app.cv.analytics import TacticalAnalysisResult, TacticalAnalyzer
 from app.cv.broadcast_annotator import BroadcastAnnotator, BroadcastLayerOptions
 from app.cv.detector import FootballDetector
 from app.cv.homography import (
+    HomographyDiagnostics,
     PitchHomographyTracker,
     auto_estimate_calibration,
     compute_homography,
 )
+from app.cv.jersey_ocr import JerseyOCRRunner
 from app.cv.radar_renderer import RadarLayerOptions, TacticalRadarRenderer, compose_split_screen
-from app.cv.team_classifier import TeamClassifier, TorsoSample
+from app.cv.reid import CrossExitReIDMatcher
+from app.cv.shot_detector import BroadcastShotFilter
+from app.cv.tactical_events import TacticalEventsAnalyzer, TacticalEventsResult
+from app.cv.team_classifier import TeamClassifier, TorsoSample, TrackIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +52,8 @@ class PipelineLayerSettings:
     broadcast_ellipses: bool = True
     ball_trail: bool = True
     velocity_arrows: bool = True
+    officials: bool = False
+    offside_line: bool = False
 
 
 @dataclass
@@ -68,6 +76,7 @@ class PipelineResult:
     duration_sec: float
     device: str
     model_mode: str
+    stage_timings_sec: Dict[str, float] = field(default_factory=dict)
 
 
 class H264FFmpegWriter:
@@ -134,7 +143,6 @@ class H264FFmpegWriter:
         if self._closed:
             return
         self._closed = True
-        stderr_text = ""
         try:
             if self._proc.stdin is not None:
                 try:
@@ -165,7 +173,6 @@ class H264FFmpegWriter:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         try:
             if exc_type is not None:
-                # Abort cleanly without raising a secondary ffmpeg error
                 if self._proc.stdin is not None:
                     try:
                         self._proc.stdin.close()
@@ -206,7 +213,9 @@ class PitchRadarPipeline:
         telemetry_json_path: Path | str,
         calibration: Optional[PipelineCalibration] = None,
         layers: Optional[PipelineLayerSettings] = None,
+        pitch: Optional[FifaPitchDimensions] = None,
         progress_callback: Optional[Callable[[PipelineProgress], None]] = None,
+        crf: int = 20,
     ) -> PipelineResult:
         in_path = Path(input_video_path)
         out_path = Path(output_video_path)
@@ -216,13 +225,13 @@ class PitchRadarPipeline:
 
         calib = calibration or PipelineCalibration(mode="auto")
         layer_cfg = layers or PipelineLayerSettings()
+        active_pitch = pitch or PITCH
         start_time = time.perf_counter()
 
         def emit(stage: str, pct: float, cur: int, tot: int) -> None:
             if progress_callback is None:
                 return
             elapsed = max(0.001, time.perf_counter() - start_time)
-            # Estimate effective frame throughput across the two-pass pipeline
             work_frac = max(0.005, min(0.999, pct / 100.0))
             eta = (elapsed / work_frac) * (1.0 - work_frac) if pct < 99.5 else 0.0
             eff_fps = float(cur) / elapsed if cur > 0 else 0.0
@@ -237,21 +246,27 @@ class PitchRadarPipeline:
                 )
             )
 
-        # Probe video metadata
         width, height, fps, est_frames = self._probe_video(in_path)
         emit("detection", 1.0, 0, est_frames)
 
-        # Initialize detector (auto CUDA FP16 / CPU fallback)
         detector = self._shared_detector or FootballDetector(fps=fps)
         detector.reset_tracker(fps=fps)
 
         # ------------------------------------------------------------------
-        # PASS 1: Detection + ByteTrack + Optical Flow Homography + Torso Crops
+        # PASS 1: Detection + Tuned ByteTrack + Pitch-Line Homography + Crops
         # ------------------------------------------------------------------
-        raw_pass1_players: List[List[Dict[str, object]]] = []
+        raw_pass1_entities: List[List[Dict[str, object]]] = []
         raw_ball_pitch: List[Optional[Tuple[float, float]]] = []
         raw_ball_image: List[Optional[Tuple[float, float]]] = []
         torso_samples: List[TorsoSample] = []
+        track_raw_positions: Dict[int, List[Tuple[float, float]]] = defaultdict(list)
+        track_reid_descriptors: Dict[int, List[np.ndarray]] = defaultdict(list)
+        frame_homographies: List[np.ndarray] = []
+
+        reid_matcher = CrossExitReIDMatcher(mode=settings.reid_mode)
+        ocr_runner = JerseyOCRRunner(enabled=settings.enable_jersey_ocr)
+        shot_filter = BroadcastShotFilter()
+        stage_timings: Dict[str, float] = defaultdict(float)
 
         homography_tracker: Optional[PitchHomographyTracker] = None
         used_calib_mode = calib.mode
@@ -265,7 +280,9 @@ class PitchRadarPipeline:
         actual_frames = 0
         try:
             while True:
+                t_dec0 = time.perf_counter()
                 ok, frame_bgr = cap.read()
+                stage_timings["decode"] += time.perf_counter() - t_dec0
                 if not ok or frame_bgr is None:
                     break
 
@@ -277,7 +294,9 @@ class PitchRadarPipeline:
                         used_calib_mode = "manual"
                     else:
                         used_img_pts, used_pitch_pts = auto_estimate_calibration(
-                            frame_bgr, keypoint_model_path=settings.pitch_keypoint_model_path
+                            frame_bgr,
+                            keypoint_model_path=settings.pitch_keypoint_model_path,
+                            pitch=active_pitch,
                         )
                         H0 = compute_homography(used_img_pts, used_pitch_pts)
                         used_calib_mode = "auto"
@@ -285,37 +304,79 @@ class PitchRadarPipeline:
                     homography_tracker = PitchHomographyTracker(
                         initial_homography=H0,
                         frame_shape=frame_bgr.shape[:2],
+                        calibration_mode=used_calib_mode,
+                        pitch=active_pitch,
                     )
 
+                shot = shot_filter.evaluate(frame_bgr)
+                if not shot.is_tactical_wide:
+                    homography_tracker.reset_optical_flow()
+                    frame_homographies.append(homography_tracker.H_current.copy())
+                    raw_pass1_entities.append([])
+                    raw_ball_pitch.append(None)
+                    raw_ball_image.append(None)
+                    actual_frames += 1
+                    continue
+
+                if shot.is_scene_cut:
+                    homography_tracker.reset_optical_flow()
+
+                t_det0 = time.perf_counter()
                 dets = detector.detect_and_track(frame_bgr, frame_idx=actual_frames)
+                stage_timings["detect_track"] += time.perf_counter() - t_det0
 
                 dynamic_bboxes = [p.bbox for p in dets.players]
                 if dets.ball is not None:
                     dynamic_bboxes.append(dets.ball.bbox)
+                t_hom0 = time.perf_counter()
                 homography_tracker.update(frame_bgr, dynamic_bboxes=dynamic_bboxes)
+                frame_homographies.append(homography_tracker.H_current.copy())
+                stage_timings["homography"] += time.perf_counter() - t_hom0
 
-                frame_player_records: List[Dict[str, object]] = []
+                frame_records: List[Dict[str, object]] = []
                 for p in dets.players:
                     if p.track_id is None:
                         continue
-                    x_m, y_m = homography_tracker.project_foot(p.bbox, clamp=True)
+                    raw_x_m, raw_y_m = homography_tracker.project_foot(p.bbox, clamp=False)
+                    clamped_x_m, clamped_y_m = homography_tracker.project_foot(p.bbox, clamp=True)
+                    track_raw_positions[p.track_id].append((raw_x_m, raw_y_m))
+
                     torso = TeamClassifier.extract_torso_color(frame_bgr, p.bbox)
                     if torso is not None:
                         lab_vec, bgr_vec = torso
                         torso_samples.append(
-                            TorsoSample(track_id=p.track_id, role=p.role, lab=lab_vec, bgr=bgr_vec)
+                            TorsoSample(
+                                track_id=p.track_id,
+                                role=p.role,
+                                lab=lab_vec,
+                                bgr=bgr_vec,
+                                x_m=raw_x_m,
+                                y_m=raw_y_m,
+                            )
                         )
-                    frame_player_records.append(
+                    if reid_matcher.active_mode != "off" and actual_frames % 3 == 0:
+                        t_reid0 = time.perf_counter()
+                        desc = reid_matcher.extract_descriptor(frame_bgr, p.bbox)
+                        if desc is not None:
+                            track_reid_descriptors[p.track_id].append(desc)
+                        stage_timings["reid"] += time.perf_counter() - t_reid0
+
+                    if ocr_runner.enabled and actual_frames % 4 == 0:
+                        ocr_runner.collect_crop(p.track_id, frame_bgr, p.bbox)
+
+                    frame_records.append(
                         {
                             "track_id": p.track_id,
                             "role": p.role,
                             "bbox": p.bbox.copy(),
-                            "x_m": x_m,
-                            "y_m": y_m,
+                            "x_m": clamped_x_m,
+                            "y_m": clamped_y_m,
+                            "raw_x_m": raw_x_m,
+                            "raw_y_m": raw_y_m,
                         }
                     )
 
-                raw_pass1_players.append(frame_player_records)
+                raw_pass1_entities.append(frame_records)
 
                 if dets.ball is not None:
                     bcx, bcy = dets.ball.center_point
@@ -333,39 +394,88 @@ class PitchRadarPipeline:
         finally:
             cap.release()
 
-        if actual_frames == 0:
+        if actual_frames == 0 or homography_tracker is None:
             raise RuntimeError(f"Input video contained 0 readable frames: {in_path}")
 
         total_frames = actual_frames
+        homog_diag: HomographyDiagnostics = homography_tracker.get_diagnostics()
 
         # ------------------------------------------------------------------
-        # STAGE 2: Team Classification (K-Means + Temporal Majority Voting)
+        # STAGE 2: First-Class Role & Team Classification (K-Means + Spatial Gating)
         # ------------------------------------------------------------------
         emit("team_classification", 50.0, total_frames, total_frames)
-        classifier = TeamClassifier()
+        t_cls0 = time.perf_counter()
+        classifier = TeamClassifier(pitch=active_pitch)
         palette = classifier.fit(torso_samples)
-        track_teams = classifier.assign_tracks_majority(torso_samples)
+        identities: Dict[int, TrackIdentity] = classifier.assign_track_identities(
+            torso_samples, track_positions=track_raw_positions
+        )
 
-        for plist in raw_pass1_players:
+        for plist in raw_pass1_entities:
             for rec in plist:
                 tid = int(rec["track_id"])
-                role = str(rec["role"])
-                if role in ("referee", "goalkeeper"):
-                    rec["team"] = role
-                else:
-                    rec["team"] = track_teams.get(tid, "team_a")
+                ident = identities.get(tid, TrackIdentity(role="player", team="A"))
+                rec["role"] = ident.role
+                rec["team"] = ident.team
+        stage_timings["clustering"] += time.perf_counter() - t_cls0
 
-        # ------------------------------------------------------------------
-        # STAGE 3: Tactical Analytics
-        # ------------------------------------------------------------------
+        t_reid_m0 = time.perf_counter()
+        raw_pass1_entities, reid_merges = reid_matcher.relink_tracks(
+            raw_frame_entities=raw_pass1_entities,
+            track_descriptors=track_reid_descriptors,
+            fps=fps,
+            frame_shape=(height, width),
+        )
+        jersey_numbers: Dict[int, int] = ocr_runner.resolve_all() if ocr_runner.enabled else {}
+        stage_timings["reid"] += time.perf_counter() - t_reid_m0
+
         emit("analytics", 56.0, total_frames, total_frames)
+        t_ana0 = time.perf_counter()
         analyzer = TacticalAnalyzer()
         analysis: TacticalAnalysisResult = analyzer.analyze(
-            raw_frame_players=raw_pass1_players,
+            raw_frame_players=raw_pass1_entities,
             raw_ball_pitch=raw_ball_pitch,
             raw_ball_image=raw_ball_image,
             fps=fps,
+            pitch=active_pitch,
         )
+        if jersey_numbers:
+            for fa in analysis.frames:
+                for pl in fa.players:
+                    if pl.track_id in jersey_numbers:
+                        pl.jersey_number = jersey_numbers[pl.track_id]
+            for entry in analysis.sprint_leaderboard:
+                if entry.track_id in jersey_numbers:
+                    entry.jersey_number = jersey_numbers[entry.track_id]
+        stage_timings["analytics"] += time.perf_counter() - t_ana0
+
+        t_ev0 = time.perf_counter()
+        events_analyzer = TacticalEventsAnalyzer()
+        events_result: TacticalEventsResult = events_analyzer.analyze(
+            analysis=analysis,
+            fps=fps,
+            homographies=frame_homographies,
+            frame_shape=(height, width),
+            pitch=active_pitch,
+            jersey_numbers=jersey_numbers,
+        )
+        analysis.events = events_result.events
+        analysis.team_a_summary["avg_xt_control_pct"] = events_result.team_a_avg_xt_pct
+        analysis.team_b_summary["avg_xt_control_pct"] = events_result.team_b_avg_xt_pct
+        analysis.team_a_summary["formation_hint"] = events_result.team_a_formation  # type: ignore[assignment]
+        analysis.team_b_summary["formation_hint"] = events_result.team_b_formation  # type: ignore[assignment]
+        analysis.team_a_summary["avg_def_line_height_m"] = events_result.team_a_avg_def_line_height_m
+        analysis.team_b_summary["avg_def_line_height_m"] = events_result.team_b_avg_def_line_height_m
+        analysis.team_a_summary["progressive_carries"] = events_result.team_a_progressive_carries
+        analysis.team_b_summary["progressive_carries"] = events_result.team_b_progressive_carries
+
+        ts_to_xt = {round(fa.timestamp_sec, 2): (fa.team_a_xt_pct, fa.team_b_xt_pct) for fa in analysis.frames}
+        for pt in analysis.possession_timeline:
+            t_key = round(float(pt["timestamp_sec"]), 2)
+            xt_pair = ts_to_xt.get(t_key, (events_result.team_a_avg_xt_pct, events_result.team_b_avg_xt_pct))
+            pt["team_a_xt_pct"] = xt_pair[0]
+            pt["team_b_xt_pct"] = xt_pair[1]
+        stage_timings["events"] += time.perf_counter() - t_ev0
 
         # ------------------------------------------------------------------
         # PASS 2: Broadcast Annotation + 2D Radar + H.264 FFmpeg Encoding
@@ -381,6 +491,7 @@ class PitchRadarPipeline:
             palette=palette,
             output_width=target_out_w,
             radar_panel_height=radar_h,
+            pitch=active_pitch,
         )
 
         b_opts = BroadcastLayerOptions(
@@ -388,6 +499,8 @@ class PitchRadarPipeline:
             speed_tags=layer_cfg.speed_tags,
             velocity_arrows=layer_cfg.velocity_arrows,
             ball_trail=layer_cfg.ball_trail,
+            officials=layer_cfg.officials,
+            offside_line=layer_cfg.offside_line,
         )
         r_opts = RadarLayerOptions(
             voronoi=layer_cfg.voronoi,
@@ -395,11 +508,9 @@ class PitchRadarPipeline:
             team_hulls=layer_cfg.team_hulls,
             ball_trail=layer_cfg.ball_trail,
             velocity_arrows=layer_cfg.velocity_arrows,
+            officials=layer_cfg.officials,
+            offside_line=layer_cfg.offside_line,
         )
-
-        # Running possession counters for live HUD bar
-        poss_a_cnt = 0
-        poss_b_cnt = 0
 
         cap2 = cv2.VideoCapture(str(in_path))
         if not cap2.isOpened():
@@ -407,6 +518,7 @@ class PitchRadarPipeline:
 
         writer: Optional[H264FFmpegWriter] = None
         rendered_frames = 0
+        t_enc0 = time.perf_counter()
         try:
             for f_idx in range(total_frames):
                 ok, frame_bgr = cap2.read()
@@ -414,22 +526,8 @@ class PitchRadarPipeline:
                     break
 
                 fa = analysis.frames[f_idx]
-                if fa.in_possession_team == "team_a":
-                    poss_a_cnt += 1
-                elif fa.in_possession_team == "team_b":
-                    poss_b_cnt += 1
-
-                tot_p = poss_a_cnt + poss_b_cnt
-                live_poss_a = 100.0 * poss_a_cnt / tot_p if tot_p > 0 else 50.0
-                live_poss_b = 100.0 - live_poss_a
-
                 top_annotated = annotator.annotate(frame_bgr, fa, options=b_opts)
-                bottom_radar = radar_renderer.render(
-                    fa,
-                    team_a_poss_pct=live_poss_a,
-                    team_b_poss_pct=live_poss_b,
-                    options=r_opts,
-                )
+                bottom_radar = radar_renderer.render(fa, options=r_opts)
                 split_frame = compose_split_screen(top_annotated, bottom_radar)
 
                 if writer is None:
@@ -438,7 +536,7 @@ class PitchRadarPipeline:
                         width=split_frame.shape[1],
                         height=split_frame.shape[0],
                         fps=fps,
-                        crf=20,
+                        crf=crf,
                     )
 
                 writer.write(split_frame)
@@ -452,6 +550,7 @@ class PitchRadarPipeline:
             cap2.release()
             if writer is not None:
                 writer.close()
+        stage_timings["render_encode"] += time.perf_counter() - t_enc0
 
         if not out_path.exists() or out_path.stat().st_size == 0:
             raise RuntimeError(f"H.264 output MP4 was not written properly: {out_path}")
@@ -464,7 +563,9 @@ class PitchRadarPipeline:
 
         telemetry_dict = self._build_telemetry_payload(
             analysis=analysis,
+            events_result=events_result,
             palette=palette,
+            homog_diag=homog_diag,
             width=width,
             height=height,
             fps=fps,
@@ -477,6 +578,12 @@ class PitchRadarPipeline:
             image_points=used_img_pts,
             pitch_points=used_pitch_pts,
             layers=layer_cfg,
+            reid_mode=reid_matcher.active_mode,
+            reid_merges=reid_merges,
+            jersey_ocr_enabled=ocr_runner.enabled,
+            scene_cuts_detected=shot_filter.scene_cuts_detected,
+            non_tactical_frames_skipped=shot_filter.non_tactical_frames,
+            pitch=active_pitch,
         )
 
         tel_path.parent.mkdir(parents=True, exist_ok=True)
@@ -493,6 +600,7 @@ class PitchRadarPipeline:
             duration_sec=duration_sec,
             device=device_label,
             model_mode=detector.model_mode,
+            stage_timings_sec=dict(stage_timings),
         )
 
     @staticmethod
@@ -516,7 +624,9 @@ class PitchRadarPipeline:
     @staticmethod
     def _build_telemetry_payload(
         analysis: TacticalAnalysisResult,
+        events_result: TacticalEventsResult,
         palette,
+        homog_diag: HomographyDiagnostics,
         width: int,
         height: int,
         fps: float,
@@ -529,6 +639,12 @@ class PitchRadarPipeline:
         image_points: Sequence[Tuple[float, float]],
         pitch_points: Sequence[Tuple[float, float]],
         layers: PipelineLayerSettings,
+        reid_mode: str = "histogram",
+        reid_merges: int = 0,
+        jersey_ocr_enabled: bool = False,
+        scene_cuts_detected: int = 0,
+        non_tactical_frames_skipped: int = 0,
+        pitch: FifaPitchDimensions = PITCH,
     ) -> Dict[str, object]:
         compact_frames: List[Dict[str, object]] = []
         for fa in analysis.frames:
@@ -547,6 +663,12 @@ class PitchRadarPipeline:
                         "team_a_pct": fa.voronoi.team_a_pct,
                         "team_b_pct": fa.voronoi.team_b_pct,
                     },
+                    "xt_control_pct": {
+                        "team_a_pct": fa.team_a_xt_pct,
+                        "team_b_pct": fa.team_b_xt_pct,
+                    },
+                    "def_line_x_m": fa.def_line_x_m,
+                    "def_line_team": fa.def_line_team,
                     "team_a_hull_area_m2": fa.team_a_hull_area_m2,
                     "team_b_hull_area_m2": fa.team_b_hull_area_m2,
                     "in_possession_team": fa.in_possession_team,
@@ -555,6 +677,8 @@ class PitchRadarPipeline:
                     "players": [
                         {
                             "track_id": p.track_id,
+                            "jersey_number": p.jersey_number,
+                            "role": p.role,
                             "team": p.team,
                             "x_m": round(p.x_m, 2),
                             "y_m": round(p.y_m, 2),
@@ -565,19 +689,50 @@ class PitchRadarPipeline:
                 }
             )
 
+        officials_export = [
+            {
+                "track_id": o.track_id,
+                "role": o.role,
+                "frame": o.frame,
+                "timestamp_sec": o.timestamp_sec,
+                "x_m": o.x_m,
+                "y_m": o.y_m,
+                "speed_kmh": o.speed_kmh,
+            }
+            for o in analysis.officials_records
+        ]
+
         return {
             "metadata": {
+                "pipeline_version": PIPELINE_VERSION,
                 "width": width,
                 "height": height,
                 "fps": round(fps, 3),
                 "frame_count": frame_count,
                 "duration_sec": duration_sec,
-                "pitch_length_m": PITCH.length_m,
-                "pitch_width_m": PITCH.width_m,
+                "pitch_length_m": pitch.length_m,
+                "pitch_width_m": pitch.width_m,
+                "pitch_dimensions": {
+                    "preset": pitch.preset,
+                    "length_m": pitch.length_m,
+                    "width_m": pitch.width_m,
+                },
                 "device": device_label,
                 "model_mode": model_mode,
                 "model_source": model_source,
                 "calibration_mode": calibration_mode,
+                "calibration_confidence": homog_diag.calibration_confidence,
+                "mean_reproj_error_px": homog_diag.mean_reproj_error_px,
+                "calibration_warning": homog_diag.calibration_warning,
+                "outlier_velocity_samples_rejected": analysis.outlier_velocity_samples_rejected,
+                "stitched_tracklets_count": analysis.stitched_tracklets_count,
+                "reid_mode": reid_mode,
+                "reid_merges": reid_merges,
+                "jersey_ocr_enabled": jersey_ocr_enabled,
+                "scene_cuts_detected": scene_cuts_detected,
+                "non_tactical_frames_skipped": non_tactical_frames_skipped,
+                "active_player_tracks_count": analysis.active_player_tracks_count,
+                "officials_summary": analysis.officials_summary,
                 "calibration_image_points": [[round(p[0], 2), round(p[1], 2)] for p in image_points],
                 "calibration_pitch_points": [[round(p[0], 2), round(p[1], 2)] for p in pitch_points],
                 "layers": asdict(layers),
@@ -596,6 +751,10 @@ class PitchRadarPipeline:
                     **analysis.team_b_summary,
                 },
             },
+            "officials": officials_export,
+            "events": analysis.events,
+            "moments": events_result.moments,
+            "pass_network": events_result.pass_network,
             "possession_timeline": analysis.possession_timeline,
             "sprint_leaderboard": [asdict(s) for s in analysis.sprint_leaderboard],
             "heatmaps": analysis.heatmaps,

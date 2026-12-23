@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import {
   JobStatusResponse,
+  PitchDimensionsConfig,
+  PitchPreset,
   UploadResponse,
   deleteJob,
   uploadVideo,
@@ -18,6 +20,7 @@ import {
 
 interface VideoUploaderProps {
   backendOnline: boolean;
+  cudaAvailable?: boolean;
   checkingBackend?: boolean;
   configuredApiBase?: string;
   onRetryConnection?: () => void;
@@ -26,6 +29,19 @@ interface VideoUploaderProps {
   recentJobs: JobStatusResponse[];
   onOpenCompletedJob: (job: JobStatusResponse) => void;
   onRefreshJobs: () => void;
+  pitchDimensions?: PitchDimensionsConfig;
+  onPitchDimensionsChange?: (next: PitchDimensionsConfig) => void;
+}
+
+function formatCpuEstimate(durationSec: number): string {
+  const lowSec = Math.max(15, Math.round(durationSec * 6));
+  const highSec = Math.max(30, Math.round(durationSec * 10));
+  if (highSec < 90) {
+    return `~${lowSec}–${highSec}s`;
+  }
+  const lowMin = Math.max(1, Math.floor(lowSec / 60));
+  const highMin = Math.max(lowMin + 1, Math.ceil(highSec / 60));
+  return `~${lowMin}–${highMin} min`;
 }
 
 interface LocalPreviewMeta {
@@ -39,6 +55,7 @@ interface LocalPreviewMeta {
 
 export const VideoUploader: React.FC<VideoUploaderProps> = ({
   backendOnline,
+  cudaAvailable = false,
   checkingBackend = false,
   configuredApiBase = "",
   onRetryConnection,
@@ -47,6 +64,8 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
   recentJobs,
   onOpenCompletedJob,
   onRefreshJobs,
+  pitchDimensions,
+  onPitchDimensionsChange,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -206,11 +225,49 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({
             <p className="mt-0.5 text-xs text-[#9CA3AF]">
               15–30 second wide tactical angle recommended. Hard limits: 50 MB max size, 60s max duration.
             </p>
+            {!cudaAvailable && (
+              <p className="mt-1 font-mono text-[11px] tabular-nums text-[#6B7280]">
+                {preview?.durationSec
+                  ? `Estimated hosted CPU runtime for this ${preview.durationSec.toFixed(1)}s clip: ${formatCpuEstimate(preview.durationSec)}.`
+                  : "CPU processing takes roughly 1–2 min for a 15s clip (longer clips scale up to ~4–6 min)."}
+              </p>
+            )}
           </div>
           <span className="font-mono text-[11px] text-[#6B7280]">
             MP4 / MOV / MKV · Magic-byte verified
           </span>
         </div>
+
+        {pitchDimensions && onPitchDimensionsChange && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#23262B] bg-[#0D0E10] px-3.5 py-2 text-xs">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#6B7280]">
+              Pitch Preset
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: "11v11", l: 105, w: 68, label: "11v11 (105×68m)" },
+                  { id: "7v7", l: 60, w: 40, label: "7v7 (60×40m)" },
+                  { id: "5v5", l: 40, w: 20, label: "5v5 (40×20m)" },
+                  { id: "custom", l: pitchDimensions.length_m, w: pitchDimensions.width_m, label: "Custom" },
+                ] as { id: PitchPreset; l: number; w: number; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onPitchDimensionsChange({ preset: opt.id, length_m: opt.l, width_m: opt.w })}
+                  className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
+                    pitchDimensions.preset === opt.id
+                      ? "bg-[#23262B] text-[#F3F4F6]"
+                      : "text-[#6B7280] hover:text-[#9CA3AF]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div
           onDragOver={(e) => {

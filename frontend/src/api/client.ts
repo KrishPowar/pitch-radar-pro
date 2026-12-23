@@ -32,6 +32,13 @@ export interface CalibrationConfig {
   pitch_points: [number, number][];
 }
 
+export type EntityRole =
+  | "player"
+  | "goalkeeper"
+  | "referee"
+  | "assistant_referee"
+  | "staff";
+
 export interface RenderLayerConfig {
   voronoi: boolean;
   passing_lanes: boolean;
@@ -40,11 +47,22 @@ export interface RenderLayerConfig {
   broadcast_ellipses: boolean;
   ball_trail: boolean;
   velocity_arrows: boolean;
+  officials: boolean;
+  offside_line: boolean;
+}
+
+export type PitchPreset = "11v11" | "7v7" | "5v5" | "custom";
+
+export interface PitchDimensionsConfig {
+  preset: PitchPreset;
+  length_m: number;
+  width_m: number;
 }
 
 export interface ProcessJobRequest {
   calibration: CalibrationConfig;
   layers: RenderLayerConfig;
+  pitch_dimensions?: PitchDimensionsConfig;
 }
 
 export interface UploadResponse {
@@ -75,6 +93,7 @@ export interface JobStatusResponse {
 
 export interface HealthResponse {
   status: "ok";
+  pipeline_version?: string;
   device: string;
   cuda_available: boolean;
   gpu_name: string | null;
@@ -85,6 +104,7 @@ export interface HealthResponse {
 }
 
 export interface PitchLandmarksResponse {
+  preset?: PitchPreset;
   length_m: number;
   width_m: number;
   landmarks: Record<string, [number, number]>;
@@ -95,9 +115,90 @@ export interface TeamTelemetry {
   color_rgb: [number, number, number];
   color_hex: string;
   avg_voronoi_control_pct: number;
+  avg_xt_control_pct?: number;
   possession_pct: number;
-  avg_compactness_m2: number;
+  avg_compactness_m2: number | null;
   total_distance_m: number;
+  formation_hint?: string | null;
+  avg_def_line_height_m?: number | null;
+  progressive_carries?: number;
+}
+
+export interface OfficialsSummary {
+  referees: number;
+  assistant_referees: number;
+  total_officials: number;
+  staff_filtered: number;
+  official_track_ids: number[];
+}
+
+export interface OfficialFrameTelemetry {
+  track_id: number;
+  role: "referee" | "assistant_referee";
+  frame: number;
+  timestamp_sec: number;
+  x_m: number;
+  y_m: number;
+  speed_kmh: number;
+}
+
+export interface TacticalEvent {
+  event_type:
+    | "offside_flag"
+    | "press_trigger"
+    | "stoppage_proximity"
+    | "pass_event"
+    | "progressive_carry"
+    | "offside_check"
+    | "foul_proximity"
+    | "other";
+  frame: number;
+  timestamp_sec: number;
+  details: Record<string, unknown>;
+}
+
+export interface TacticalMoment {
+  moment_type:
+    | "peak_sprint"
+    | "tightest_press"
+    | "deepest_high_line"
+    | "compactness_extreme"
+    | "top_bypass_pass"
+    | "stoppage_proximity"
+    | "progressive_carry";
+  frame: number;
+  timestamp_sec: number;
+  team: string | null;
+  label: string;
+  metric_text: string;
+}
+
+export interface PassNetworkNode {
+  track_id: number;
+  jersey_number?: number | null;
+  mean_x_m: number;
+  mean_y_m: number;
+  involvement_count: number;
+}
+
+export interface PassNetworkEdge {
+  from_track_id: number;
+  to_track_id: number;
+  pass_count: number;
+  avg_defenders_bypassed: number;
+  total_defenders_bypassed: number;
+}
+
+export interface TeamPassNetwork {
+  nodes: PassNetworkNode[];
+  edges: PassNetworkEdge[];
+  total_passes: number;
+  total_defenders_bypassed: number;
+}
+
+export interface PassNetworkCollection {
+  team_a: TeamPassNetwork;
+  team_b: TeamPassNetwork;
 }
 
 export interface PossessionTimelinePoint {
@@ -106,17 +207,22 @@ export interface PossessionTimelinePoint {
   team_b_possession_pct: number;
   team_a_voronoi_pct: number;
   team_b_voronoi_pct: number;
+  team_a_xt_pct?: number;
+  team_b_xt_pct?: number;
   in_possession_team: string | null;
 }
 
 export interface SprintLeaderboardEntry {
   track_id: number;
+  jersey_number?: number | null;
+  role?: EntityRole;
   team: string;
   max_speed_kmh: number;
   avg_speed_kmh: number;
   total_distance_m: number;
   high_intensity_distance_m: number;
   sprint_count: number;
+  visible_seconds?: number;
 }
 
 export interface HeatmapCollection {
@@ -136,7 +242,9 @@ export interface PassingLanesSummary {
 
 export interface FramePlayerTelemetry {
   track_id: number;
-  team: string;
+  jersey_number?: number | null;
+  role?: EntityRole;
+  team: string | null;
   x_m: number;
   y_m: number;
   speed_kmh: number;
@@ -156,8 +264,14 @@ export interface FrameTelemetry {
     team_a_pct: number;
     team_b_pct: number;
   };
-  team_a_hull_area_m2: number;
-  team_b_hull_area_m2: number;
+  xt_control_pct?: {
+    team_a_pct: number;
+    team_b_pct: number;
+  };
+  def_line_x_m?: number | null;
+  def_line_team?: string | null;
+  team_a_hull_area_m2: number | null;
+  team_b_hull_area_m2: number | null;
   in_possession_team: string | null;
   ball_carrier_id: number | null;
   open_passing_lanes: number;
@@ -166,6 +280,7 @@ export interface FrameTelemetry {
 
 export interface TelemetryExport {
   metadata: {
+    pipeline_version?: string;
     width: number;
     height: number;
     fps: number;
@@ -173,10 +288,23 @@ export interface TelemetryExport {
     duration_sec: number;
     pitch_length_m: number;
     pitch_width_m: number;
+    pitch_dimensions?: PitchDimensionsConfig;
     device: string;
     model_mode: string;
     model_source: string;
     calibration_mode: string;
+    calibration_confidence?: number;
+    mean_reproj_error_px?: number;
+    calibration_warning?: string | null;
+    outlier_velocity_samples_rejected?: number;
+    stitched_tracklets_count?: number;
+    reid_mode?: string;
+    reid_merges?: number;
+    jersey_ocr_enabled?: boolean;
+    scene_cuts_detected?: number;
+    non_tactical_frames_skipped?: number;
+    active_player_tracks_count?: number;
+    officials_summary?: OfficialsSummary;
     calibration_image_points: number[][];
     calibration_pitch_points: number[][];
     layers: RenderLayerConfig;
@@ -185,6 +313,10 @@ export interface TelemetryExport {
     team_a: TeamTelemetry;
     team_b: TeamTelemetry;
   };
+  officials?: OfficialFrameTelemetry[];
+  events?: TacticalEvent[];
+  moments?: TacticalMoment[];
+  pass_network?: PassNetworkCollection;
   possession_timeline: PossessionTimelinePoint[];
   sprint_leaderboard: SprintLeaderboardEntry[];
   heatmaps: HeatmapCollection;
@@ -218,6 +350,51 @@ export function apiUrl(path: string): string {
 
 export function getDemoVideoUrl(): string {
   return `${BASE_URL}demo/match_radar.mp4`;
+}
+
+export interface BenchmarkReport {
+  pipeline_version: string;
+  clip_label: string;
+  hardware: string;
+  device: string;
+  model_source: string;
+  reid_mode: string;
+  jersey_ocr_enabled: boolean;
+  frame_count: number;
+  duration_sec: number;
+  total_wall_sec: number;
+  throughput_fps: number;
+  total_ms_per_frame: number;
+  stages_ms_per_frame: Record<string, number>;
+  peak_rss_mb?: number;
+  peak_python_heap_mb?: number;
+  peak_ram_mb?: number;
+  peak_vram_mb: number | null;
+  quality_metrics: {
+    active_player_ids: number;
+    ghost_tracks_filtered: number;
+    reid_merges: number;
+    stitched_tracklets: number;
+    ball_coverage_pct: number;
+    rejected_velocity_outliers: number;
+    outlier_rejection_pct?: number;
+    mean_homography_residual_px: number;
+    calibration_confidence: number;
+  };
+}
+
+export function getDemoBenchmarkUrl(): string {
+  return `${BASE_URL}demo/benchmark.json`;
+}
+
+export async function fetchDemoBenchmark(): Promise<BenchmarkReport | null> {
+  try {
+    const res = await fetch(getDemoBenchmarkUrl());
+    if (!res.ok) return null;
+    return (await res.json()) as BenchmarkReport;
+  } catch {
+    return null;
+  }
 }
 
 export function getDemoTelemetryUrl(): string {
@@ -254,8 +431,17 @@ export async function fetchDemoTelemetry(): Promise<TelemetryExport> {
   return parseJsonOrThrow<TelemetryExport>(res);
 }
 
-export async function fetchLandmarks(): Promise<PitchLandmarksResponse> {
-  const res = await fetch(apiUrl("/api/landmarks"));
+export async function fetchLandmarks(
+  preset: PitchPreset = "11v11",
+  lengthM?: number,
+  widthM?: number
+): Promise<PitchLandmarksResponse> {
+  const params = new URLSearchParams({ preset });
+  if (preset === "custom" && lengthM !== undefined && widthM !== undefined) {
+    params.set("length_m", String(lengthM));
+    params.set("width_m", String(widthM));
+  }
+  const res = await fetch(apiUrl(`/api/landmarks?${params.toString()}`));
   return parseJsonOrThrow<PitchLandmarksResponse>(res);
 }
 

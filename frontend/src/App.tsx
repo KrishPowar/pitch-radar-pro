@@ -5,6 +5,7 @@ import {
   CalibrationConfig,
   HealthResponse,
   JobStatusResponse,
+  PitchDimensionsConfig,
   RenderLayerConfig,
   UploadResponse,
   fetchHealth,
@@ -30,6 +31,8 @@ const DEFAULT_LAYERS: RenderLayerConfig = {
   broadcast_ellipses: true,
   ball_trail: true,
   velocity_arrows: true,
+  officials: false,
+  offside_line: false,
 };
 
 export const App: React.FC = () => {
@@ -49,6 +52,11 @@ export const App: React.FC = () => {
     mode: "auto",
     image_points: [],
     pitch_points: [],
+  });
+  const [pitchDimensions, setPitchDimensions] = useState<PitchDimensionsConfig>({
+    preset: "11v11",
+    length_m: 105,
+    width_m: 68,
   });
   const [layers, setLayers] = useState<RenderLayerConfig>(DEFAULT_LAYERS);
   const [starting, setStarting] = useState(false);
@@ -113,12 +121,23 @@ export const App: React.FC = () => {
       return;
     }
 
+    if (
+      pitchDimensions.length_m < 20 ||
+      pitchDimensions.length_m > 120 ||
+      pitchDimensions.width_m < 15 ||
+      pitchDimensions.width_m > 90
+    ) {
+      setStartError("Custom pitch bounds must satisfy length 20–120m and width 15–90m.");
+      return;
+    }
+
     setStarting(true);
     setStartError(null);
     try {
       const statusRes = await startProcessing(uploadedJob.job_id, {
         calibration,
         layers,
+        pitch_dimensions: pitchDimensions,
       });
       setActiveJobStatus(statusRes);
       setUploadStep("processing");
@@ -267,6 +286,7 @@ export const App: React.FC = () => {
             {uploadStep === "select" && (
               <VideoUploader
                 backendOnline={backendOnline}
+                cudaAvailable={Boolean(health?.cuda_available)}
                 checkingBackend={checkingBackend}
                 configuredApiBase={API_BASE}
                 onRetryConnection={probeBackend}
@@ -278,6 +298,8 @@ export const App: React.FC = () => {
                 recentJobs={recentJobs}
                 onOpenCompletedJob={handleOpenCompletedJob}
                 onRefreshJobs={loadJobs}
+                pitchDimensions={pitchDimensions}
+                onPitchDimensionsChange={setPitchDimensions}
               />
             )}
 
@@ -304,6 +326,8 @@ export const App: React.FC = () => {
                   suggestedCalibration={uploadedJob.suggested_calibration}
                   calibration={calibration}
                   onChange={setCalibration}
+                  pitchDimensions={pitchDimensions}
+                  onPitchDimensionsChange={setPitchDimensions}
                 />
 
                 <LayerToggles layers={layers} onChange={setLayers} />
@@ -315,7 +339,21 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {!health?.cuda_available ? (
+                    <span className="font-mono text-[11px] tabular-nums text-[#6B7280]">
+                      Hosted CPU estimate for {uploadedJob.video_meta.duration_sec.toFixed(1)}s clip:{" "}
+                      {(() => {
+                        const lo = Math.max(15, Math.round(uploadedJob.video_meta.duration_sec * 6));
+                        const hi = Math.max(30, Math.round(uploadedJob.video_meta.duration_sec * 10));
+                        return hi < 90
+                          ? `~${lo}–${hi}s`
+                          : `~${Math.max(1, Math.floor(lo / 60))}–${Math.max(2, Math.ceil(hi / 60))} min`;
+                      })()}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     disabled={starting}
@@ -332,6 +370,7 @@ export const App: React.FC = () => {
               <ProcessingStage
                 jobId={activeJobStatus.job_id}
                 initialStatus={activeJobStatus}
+                cudaAvailable={Boolean(health?.cuda_available)}
                 onCompleted={handleCompleted}
                 onBackToConfigure={() => setUploadStep("configure")}
               />

@@ -5,8 +5,20 @@ import { JobStatusResponse, PipelineStage, fetchJobStatus } from "../api/client"
 interface ProcessingStageProps {
   jobId: string;
   initialStatus: JobStatusResponse;
+  cudaAvailable?: boolean;
   onCompleted: (finalStatus: JobStatusResponse) => void;
   onBackToConfigure: () => void;
+}
+
+function formatCpuEstimate(durationSec: number): string {
+  const lowSec = Math.max(15, Math.round(durationSec * 6));
+  const highSec = Math.max(30, Math.round(durationSec * 10));
+  if (highSec < 90) {
+    return `~${lowSec}–${highSec}s`;
+  }
+  const lowMin = Math.max(1, Math.floor(lowSec / 60));
+  const highMin = Math.max(lowMin + 1, Math.ceil(highSec / 60));
+  return `~${lowMin}–${highMin} min`;
 }
 
 const ORDERED_STAGES: { id: PipelineStage; label: string }[] = [
@@ -35,6 +47,7 @@ function formatEta(seconds: number | null): string {
 export const ProcessingStage: React.FC<ProcessingStageProps> = ({
   jobId,
   initialStatus,
+  cudaAvailable = false,
   onCompleted,
   onBackToConfigure,
 }) => {
@@ -90,13 +103,19 @@ export const ProcessingStage: React.FC<ProcessingStageProps> = ({
         </div>
       </div>
 
-      {/* Flat Linear Progress Bar */}
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#23262B]">
         <div
           className={`h-full transition-all duration-300 ${isFailed ? "bg-red-500" : "bg-[#38BDF8]"}`}
           style={{ width: `${Math.max(2, Math.min(100, status.progress_pct))}%` }}
         />
       </div>
+
+      {!cudaAvailable && !isFailed && (
+        <p className="mt-2.5 font-mono text-[11px] tabular-nums text-[#6B7280]">
+          Hosted CPU processing for {status.video_meta.duration_sec.toFixed(1)}s footage typically takes{" "}
+          {formatCpuEstimate(status.video_meta.duration_sec)}.
+        </p>
+      )}
 
       {/* Monospace Metrics */}
       <div className="mt-5 grid grid-cols-3 divide-x divide-[#23262B] border-y border-[#23262B] py-3.5 font-mono tabular-nums">

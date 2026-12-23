@@ -17,7 +17,7 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from app.config import settings
+from app.config import build_pitch_dimensions, settings
 from app.cv.detector import FootballDetector
 from app.cv.homography import auto_estimate_calibration
 from app.cv.pipeline import (
@@ -456,14 +456,23 @@ class JobManager:
                     broadcast_ellipses=request.layers.broadcast_ellipses,
                     ball_trail=request.layers.ball_trail,
                     velocity_arrows=request.layers.velocity_arrows,
+                    officials=request.layers.officials,
+                    offside_line=request.layers.offside_line,
                 )
 
+                eff_l, eff_w = request.pitch_dimensions.resolved_bounds()
+                pitch_dims = build_pitch_dimensions(
+                    preset=request.pitch_dimensions.preset,
+                    length_m=eff_l,
+                    width_m=eff_w,
+                )
                 pipeline.run(
                     input_video_path=record.input_video_path,
                     output_video_path=record.output_video_path,
                     telemetry_json_path=record.telemetry_path,
                     calibration=calib,
                     layers=layers,
+                    pitch=pitch_dims,
                     progress_callback=on_progress,
                 )
 

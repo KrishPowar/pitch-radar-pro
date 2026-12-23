@@ -140,13 +140,43 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 pip install --force-reinstall torch torchvision --index-url https://download.pytorch.org/whl/cu128
 ```
 
-#### Optional: Roboflow / SoccerNet Fine-Tuned Weights Drop-In
-Place your `.pt` weights in `backend/weights/` and set in `backend/.env`:
-```env
-PLAYER_MODEL_PATH=weights/soccernet_players_ball.pt
-PITCH_KEYPOINT_MODEL_PATH=weights/soccernet_pitch_keypoints.pt
+#### Optional: Local GPU ML Extensions (`requirements-ml.txt`)
+The hosted CPU backend uses only the lean `backend/requirements.txt` (`REID_MODE=histogram`, `DETECTOR_MODE=coco`, `ENABLE_JERSEY_OCR=false`). To unlock optional deep Re-ID embeddings and Jersey OCR on a local CUDA machine:
+```powershell
+pip install -r requirements-ml.txt
 ```
-`detector.py` auto-inspects `model.names` and switches seamlessly between `soccernet` (`player`, `goalkeeper`, `referee`, `ball`) and `coco_fallback` (`yolo11m.pt`).
+Set in `backend/.env`:
+```env
+DETECTOR_MODE=football_custom
+DETECTOR_MODEL_PATH=weights/soccernet_players_ball.pt
+PITCH_KEYPOINT_MODEL_PATH=weights/soccernet_pitch_keypoints.pt
+REID_MODE=deep
+ENABLE_JERSEY_OCR=true
+```
+`detector.py` routes `DETECTOR_MODE` / `DETECTOR_MODEL_PATH` directly into `resolve_class_role_map()` so native `player`/`goalkeeper`/`referee`/`assistant_referee`/`ball` weights drop in cleanly (`.pt` weights stay gitignored).
+
+---
+
+## Evaluation & Latency Benchmark (v2.0)
+
+Reproducible CLI (`backend/scripts/benchmark.py`) measuring per-stage latency, memory, and tracking/homography quality (supports optional `--gt-mot` CSV for IDF1 / ID-switch evaluation):
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\benchmark.py --input path\to\clip.mp4
+```
+
+**Measured Reference Run — CPU (`Intel64`, `yolo11m.pt`, `REID_MODE=histogram`, `ENABLE_JERSEY_OCR=false`, 960×540 @ 25 fps):**
+
+| Stage | Latency (ms/frame) | Quality / Resource Metric | Value |
+|---|---:|---|---:|
+| Decode | `1.97 ms` | Throughput | `3.28 FPS` (`304.8 ms/f`) |
+| Detect + ByteTrack | `200.23 ms` | Ball Coverage | `92.0%` |
+| Homography + Pitch-Line Re-Anchor | `48.27 ms` | Mean Homography Residual | `0.30 px` (`88.8%` conf) |
+| Clustering (HSV + CIE-Lab K-Means) | `6.91 ms` | Re-ID Merges | `1` |
+| Cross-Exit Histogram Re-ID | `1.70 ms` | Rejected Velocity Glitches | `42` (`13.4%`) |
+| Analytics (Kinematics + Voronoi) | `11.18 ms` | Peak Process RSS | `693.4 MB` (`20.6 MB` Python heap) |
+| Tactical Events (Offside, xT, Passes, Press) | `0.30 ms` | Peak VRAM | `N/A (CPU)` |
+| Render + H.264 FFmpeg Encode | `22.00 ms` | Pipeline Version | `2.0` |
 
 ### 2. Frontend (Node 18+)
 ```powershell

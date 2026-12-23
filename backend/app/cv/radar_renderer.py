@@ -1,5 +1,5 @@
-"""Anti-aliased 2D FIFA Tactical Radar renderer (Voronoi pitch control, team hulls,
-passing lanes, live telemetry HUD) + synchronized vertical split-screen compositor."""
+"""Anti-aliased 2D FIFA Tactical Radar renderer with optional muted-gray hollow official
+diamonds, distinct GK tokens, partial-view hull guard, and split-screen compositor."""
 
 from __future__ import annotations
 
@@ -10,9 +10,11 @@ from typing import Deque, Optional, Tuple
 import cv2
 import numpy as np
 
-from app.config import PITCH, THEME
-from app.cv.analytics import FrameAnalytics
+from app.config import PITCH, THEME, FifaPitchDimensions
+from app.cv.analytics import FrameAnalytics, normalize_team_code
 from app.cv.team_classifier import TeamPalette
+
+OFFICIAL_GRAY_BGR: Tuple[int, int, int] = (165, 170, 178)
 
 
 @dataclass
@@ -22,6 +24,8 @@ class RadarLayerOptions:
     team_hulls: bool = True
     ball_trail: bool = True
     velocity_arrows: bool = True
+    officials: bool = False
+    offside_line: bool = False
 
 
 class TacticalRadarRenderer:
@@ -33,24 +37,23 @@ class TacticalRadarRenderer:
         output_width: int = 1280,
         radar_panel_height: int = 440,
         trail_length: int = 20,
+        pitch: FifaPitchDimensions = PITCH,
     ) -> None:
         self.palette = palette
-        # Force even dimensions for libx264 yuv420p compatibility
+        self.pitch = pitch
         self.output_width = int(output_width) - (int(output_width) % 2)
         self.panel_height = int(radar_panel_height) - (int(radar_panel_height) % 2)
 
-        # Layout: Left side = live HUD telemetry sidebar, Right/Center = 2D FIFA Pitch
         self.hud_width = max(250, int(round(self.output_width * 0.25)))
         self.pitch_area_w = self.output_width - self.hud_width
 
-        # Compute aspect-preserving FIFA pitch rectangle (105:68)
         pad_x, pad_y = 28, 22
         avail_w = max(200, self.pitch_area_w - 2 * pad_x)
         avail_h = max(140, self.panel_height - 2 * pad_y)
-        scale = min(avail_w / PITCH.length_m, avail_h / PITCH.width_m)
+        scale = min(avail_w / self.pitch.length_m, avail_h / self.pitch.width_m)
 
-        self.pitch_px_w = int(round(PITCH.length_m * scale))
-        self.pitch_px_h = int(round(PITCH.width_m * scale))
+        self.pitch_px_w = int(round(self.pitch.length_m * scale))
+        self.pitch_px_h = int(round(self.pitch.width_m * scale))
         self.pitch_x0 = self.hud_width + (self.pitch_area_w - self.pitch_px_w) // 2
         self.pitch_y0 = (self.panel_height - self.pitch_px_h) // 2
         self.scale = scale
@@ -59,15 +62,12 @@ class TacticalRadarRenderer:
         self._base_canvas = self._build_static_pitch_canvas()
 
     def _m_to_px(self, x_m: float, y_m: float) -> Tuple[int, int]:
-        px = int(round(self.pitch_x0 + np.clip(x_m, -1.5, PITCH.length_m + 1.5) * self.scale))
-        py = int(round(self.pitch_y0 + np.clip(y_m, -1.5, PITCH.width_m + 1.5) * self.scale))
+        px = int(round(self.pitch_x0 + np.clip(x_m, -2.5, self.pitch.length_m + 2.5) * self.scale))
+        py = int(round(self.pitch_y0 + np.clip(y_m, -2.5, self.pitch.width_m + 2.5) * self.scale))
         return px, py
 
     def _build_static_pitch_canvas(self) -> np.ndarray:
-        """Pre-render crisp mowed-turf FIFA pitch base canvas once."""
         canvas = np.full((self.panel_height, self.output_width, 3), THEME.hud_bg_bgr, dtype=np.uint8)
-
-        # Pitch outer surround
         cv2.rectangle(
             canvas,
             (self.pitch_x0 - 10, self.pitch_y0 - 10),
@@ -76,7 +76,6 @@ class TacticalRadarRenderer:
             -1,
         )
 
-        # Alternating mowed turf stripes (12 stripes across 105m)
         n_stripes = 12
         stripe_w = self.pitch_px_w / float(n_stripes)
         for i in range(n_stripes):
@@ -95,51 +94,37 @@ class TacticalRadarRenderer:
         return canvas
 
     def _draw_pitch_lines(self, canvas: np.ndarray) -> None:
-        """Draw FIFA regulation white markings with anti-aliasing."""
         col = THEME.line_white_bgr
         t = 1
+        L = self.pitch.length_m
+        W = self.pitch.width_m
+        half_l = L * 0.5
+        half_w = W * 0.5
 
-        # Outer touchlines & goal lines
         tl = self._m_to_px(0.0, 0.0)
-        br = self._m_to_px(PITCH.length_m, PITCH.width_m)
+        br = self._m_to_px(L, W)
         cv2.rectangle(canvas, tl, br, col, t, cv2.LINE_AA)
 
-        # Halfway line + center circle + center spot
-        cv2.line(canvas, self._m_to_px(52.5, 0.0), self._m_to_px(52.5, 68.0), col, t, cv2.LINE_AA)
-        center_px = self._m_to_px(52.5, 34.0)
-        r_center = max(4, int(round(PITCH.center_circle_radius_m * self.scale)))
+        cv2.line(canvas, self._m_to_px(half_l, 0.0), self._m_to_px(half_l, W), col, t, cv2.LINE_AA)
+        center_px = self._m_to_px(half_l, half_w)
+        r_center = max(4, int(round(self.pitch.center_circle_radius_m * self.scale)))
         cv2.circle(canvas, center_px, r_center, col, t, cv2.LINE_AA)
         cv2.circle(canvas, center_px, 2, col, -1, cv2.LINE_AA)
 
-        # Penalty areas (16.5m x 40.32m)
-        pen_y0 = (PITCH.width_m - PITCH.penalty_area_width_m) / 2.0
-        pen_y1 = PITCH.width_m - pen_y0
-        cv2.rectangle(canvas, self._m_to_px(0.0, pen_y0), self._m_to_px(16.5, pen_y1), col, t, cv2.LINE_AA)
-        cv2.rectangle(
-            canvas,
-            self._m_to_px(PITCH.length_m - 16.5, pen_y0),
-            self._m_to_px(PITCH.length_m, pen_y1),
-            col,
-            t,
-            cv2.LINE_AA,
-        )
+        pen_l = self.pitch.penalty_area_length_m
+        pen_y0 = (W - self.pitch.penalty_area_width_m) / 2.0
+        pen_y1 = W - pen_y0
+        cv2.rectangle(canvas, self._m_to_px(0.0, pen_y0), self._m_to_px(pen_l, pen_y1), col, t, cv2.LINE_AA)
+        cv2.rectangle(canvas, self._m_to_px(L - pen_l, pen_y0), self._m_to_px(L, pen_y1), col, t, cv2.LINE_AA)
 
-        # 6-yard goal areas (5.5m x 18.32m)
-        ga_y0 = (PITCH.width_m - PITCH.goal_area_width_m) / 2.0
-        ga_y1 = PITCH.width_m - ga_y0
-        cv2.rectangle(canvas, self._m_to_px(0.0, ga_y0), self._m_to_px(5.5, ga_y1), col, t, cv2.LINE_AA)
-        cv2.rectangle(
-            canvas,
-            self._m_to_px(PITCH.length_m - 5.5, ga_y0),
-            self._m_to_px(PITCH.length_m, ga_y1),
-            col,
-            t,
-            cv2.LINE_AA,
-        )
+        ga_l = self.pitch.goal_area_length_m
+        ga_y0 = (W - self.pitch.goal_area_width_m) / 2.0
+        ga_y1 = W - ga_y0
+        cv2.rectangle(canvas, self._m_to_px(0.0, ga_y0), self._m_to_px(ga_l, ga_y1), col, t, cv2.LINE_AA)
+        cv2.rectangle(canvas, self._m_to_px(L - ga_l, ga_y0), self._m_to_px(L, ga_y1), col, t, cv2.LINE_AA)
 
-        # Goals (external net boxes)
-        g_y0 = (PITCH.width_m - PITCH.goal_width_m) / 2.0
-        g_y1 = PITCH.width_m - g_y0
+        g_y0 = (W - self.pitch.goal_width_m) / 2.0
+        g_y1 = W - g_y0
         cv2.rectangle(
             canvas,
             (self.pitch_x0 - 6, self._m_to_px(0.0, g_y0)[1]),
@@ -150,46 +135,56 @@ class TacticalRadarRenderer:
         )
         cv2.rectangle(
             canvas,
-            (self.pitch_x0 + self.pitch_px_w, self._m_to_px(PITCH.length_m, g_y0)[1]),
-            (self.pitch_x0 + self.pitch_px_w + 6, self._m_to_px(PITCH.length_m, g_y1)[1]),
+            (self.pitch_x0 + self.pitch_px_w, self._m_to_px(L, g_y0)[1]),
+            (self.pitch_x0 + self.pitch_px_w + 6, self._m_to_px(L, g_y1)[1]),
             col,
             1,
             cv2.LINE_AA,
         )
 
-        # Penalty spots + penalty arcs
-        left_spot = self._m_to_px(11.0, 34.0)
-        right_spot = self._m_to_px(PITCH.length_m - 11.0, 34.0)
+        spot = self.pitch.penalty_spot_distance_m
+        left_spot = self._m_to_px(spot, half_w)
+        right_spot = self._m_to_px(L - spot, half_w)
         cv2.circle(canvas, left_spot, 2, col, -1, cv2.LINE_AA)
         cv2.circle(canvas, right_spot, 2, col, -1, cv2.LINE_AA)
         cv2.ellipse(canvas, left_spot, (r_center, r_center), 0.0, -53.0, 53.0, col, t, cv2.LINE_AA)
         cv2.ellipse(canvas, right_spot, (r_center, r_center), 0.0, 127.0, 233.0, col, t, cv2.LINE_AA)
 
-        # Corner arcs
-        r_corner = max(3, int(round(1.5 * self.scale)))
+        r_corner = max(3, int(round(1.5 * self.pitch.corner_arc_radius_m * self.scale)))
         cv2.ellipse(canvas, self._m_to_px(0.0, 0.0), (r_corner, r_corner), 0, 0, 90, col, t, cv2.LINE_AA)
-        cv2.ellipse(canvas, self._m_to_px(105.0, 0.0), (r_corner, r_corner), 0, 90, 180, col, t, cv2.LINE_AA)
-        cv2.ellipse(canvas, self._m_to_px(105.0, 68.0), (r_corner, r_corner), 0, 180, 270, col, t, cv2.LINE_AA)
-        cv2.ellipse(canvas, self._m_to_px(0.0, 68.0), (r_corner, r_corner), 0, 270, 360, col, t, cv2.LINE_AA)
+        cv2.ellipse(canvas, self._m_to_px(L, 0.0), (r_corner, r_corner), 0, 90, 180, col, t, cv2.LINE_AA)
+        cv2.ellipse(canvas, self._m_to_px(L, W), (r_corner, r_corner), 0, 180, 270, col, t, cv2.LINE_AA)
+        cv2.ellipse(canvas, self._m_to_px(0.0, W), (r_corner, r_corner), 0, 270, 360, col, t, cv2.LINE_AA)
+
+    def _player_color(self, team: Optional[str], role: str) -> Tuple[int, int, int]:
+        if role == "goalkeeper":
+            return THEME.goalkeeper_bgr
+        tcode = normalize_team_code(team)
+        if tcode == "A":
+            return self.palette.team_a_bgr
+        if tcode == "B":
+            return self.palette.team_b_bgr
+        return OFFICIAL_GRAY_BGR
 
     def render(
         self,
         analytics: FrameAnalytics,
-        team_a_poss_pct: float = 50.0,
-        team_b_poss_pct: float = 50.0,
+        team_a_poss_pct: Optional[float] = None,
+        team_b_poss_pct: Optional[float] = None,
         options: Optional[RadarLayerOptions] = None,
     ) -> np.ndarray:
-        """Render the complete 2D tactical radar + live telemetry HUD for one frame."""
         opts = options or RadarLayerOptions()
         canvas = self._base_canvas.copy()
+
+        poss_a = analytics.cumulative_poss_a_pct if team_a_poss_pct is None else team_a_poss_pct
+        poss_b = analytics.cumulative_poss_b_pct if team_b_poss_pct is None else team_b_poss_pct
 
         # 1. Translucent Voronoi Pitch Control overlay
         if opts.voronoi and analytics.voronoi.ownership_grid.size > 0:
             self._draw_voronoi(canvas, analytics)
-            # Re-stamp pitch lines cleanly on top of Voronoi tint
             self._draw_pitch_lines(canvas)
 
-        # 2. Team Compactness Convex Hulls
+        # 2. Outfield Team Compactness Hulls (>= 5 outfield players only)
         if opts.team_hulls:
             self._draw_team_hull(canvas, analytics.team_a_hull_m, self.palette.team_a_bgr)
             self._draw_team_hull(canvas, analytics.team_b_hull_m, self.palette.team_b_bgr)
@@ -198,39 +193,58 @@ class TacticalRadarRenderer:
         if opts.passing_lanes and analytics.passing_lanes:
             self._draw_passing_lanes(canvas, analytics)
 
-        # 4. Player Tokens & Velocity Vectors
+        if opts.offside_line and analytics.def_line_x_m is not None:
+            p_top = self._m_to_px(analytics.def_line_x_m, 0.0)
+            p_bot = self._m_to_px(analytics.def_line_x_m, self.pitch.width_m)
+            self._draw_dashed_line(canvas, p_top, p_bot, (195, 225, 245), thickness=1, dash_len=5)
+
+        # 4. Active Players & Goalkeepers
         for player in analytics.players:
             px, py = self._m_to_px(player.x_m, player.y_m)
-            color = self._team_color(player.team)
+            color = self._player_color(player.team, player.role)
             is_carrier = analytics.ball_carrier_id == player.track_id
 
-            if opts.velocity_arrows and player.speed_kmh >= 3.0:
+            if opts.velocity_arrows and player.speed_kmh >= 3.5:
                 v_norm = float(np.hypot(player.vx_mps, player.vy_mps))
                 if v_norm > 0.3:
-                    vec_len = float(np.clip(player.speed_kmh * 0.75, 8.0, 22.0))
+                    vec_len = float(np.clip(player.speed_kmh * 0.72, 8.0, 20.0))
                     ex = int(round(px + (player.vx_mps / v_norm) * vec_len))
                     ey = int(round(py + (player.vy_mps / v_norm) * vec_len))
                     cv2.arrowedLine(canvas, (px, py), (ex, ey), color, 1, cv2.LINE_AA, tipLength=0.35)
 
-            radius = 8 if player.team in ("team_a", "team_b") else 6
+            radius = 8
             if is_carrier:
                 cv2.circle(canvas, (px, py), radius + 4, THEME.ball_accent_bgr, 2, cv2.LINE_AA)
 
-            # Drop shadow + filled token + white rim
             cv2.circle(canvas, (px + 1, py + 1), radius, (10, 12, 14), -1, cv2.LINE_AA)
             cv2.circle(canvas, (px, py), radius, color, -1, cv2.LINE_AA)
             cv2.circle(canvas, (px, py), radius, (245, 248, 250), 1, cv2.LINE_AA)
+            if player.role == "goalkeeper":
+                cv2.circle(canvas, (px, py), radius + 3, (235, 238, 245), 1, cv2.LINE_AA)
 
-            # Centered Track ID
-            id_txt = str(player.track_id)
+            id_val = str(player.jersey_number) if player.jersey_number is not None else str(player.track_id)
+            id_txt = "GK" if player.role == "goalkeeper" else id_val
             font = cv2.FONT_HERSHEY_SIMPLEX
-            scale = 0.28 if len(id_txt) <= 2 else 0.23
+            scale = 0.27 if len(id_txt) <= 2 else 0.22
             (tw, th), _ = cv2.getTextSize(id_txt, font, scale, 1)
             lum = 0.114 * color[0] + 0.587 * color[1] + 0.299 * color[2]
             txt_col = (15, 18, 22) if lum > 155 else (250, 250, 252)
             cv2.putText(canvas, id_txt, (px - tw // 2, py + th // 2), font, scale, txt_col, 1, cv2.LINE_AA)
 
-        # 5. Ball Trail & Ball Token
+        # 5. Optional Officials Layer (muted-gray hollow diamond — strictly excluded from team math)
+        if opts.officials and analytics.officials:
+            for off in analytics.officials:
+                ox, oy = self._m_to_px(off.x_m, off.y_m)
+                r = 7
+                diamond = np.array(
+                    [[ox, oy - r], [ox + r, oy], [ox, oy + r], [ox - r, oy]],
+                    dtype=np.int32,
+                )
+                cv2.polylines(canvas, [diamond], True, OFFICIAL_GRAY_BGR, 2, cv2.LINE_AA)
+                lbl = "AR" if off.role == "assistant_referee" else "R"
+                cv2.putText(canvas, lbl, (ox - 4, oy - r - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.28, OFFICIAL_GRAY_BGR, 1, cv2.LINE_AA)
+
+        # 6. Ball Trail & Ball Token
         if analytics.ball.valid and analytics.ball.x_m is not None and analytics.ball.y_m is not None:
             self._ball_trail_m.append((analytics.ball.x_m, analytics.ball.y_m))
             if opts.ball_trail and len(self._ball_trail_m) >= 2:
@@ -250,18 +264,9 @@ class TacticalRadarRenderer:
             cv2.circle(canvas, (bx, by), 6, THEME.ball_accent_bgr, 1, cv2.LINE_AA)
             cv2.circle(canvas, (bx, by), 4, THEME.ball_bgr, -1, cv2.LINE_AA)
 
-        # 6. Live Broadcast HUD Sidebar
-        self._draw_hud_sidebar(canvas, analytics, team_a_poss_pct, team_b_poss_pct)
+        # 7. Live Broadcast HUD Sidebar
+        self._draw_hud_sidebar(canvas, analytics, poss_a, poss_b)
         return canvas
-
-    def _team_color(self, team: str) -> Tuple[int, int, int]:
-        if team == "team_a":
-            return self.palette.team_a_bgr
-        if team == "team_b":
-            return self.palette.team_b_bgr
-        if team == "goalkeeper":
-            return THEME.goalkeeper_bgr
-        return THEME.referee_bgr
 
     def _draw_voronoi(self, canvas: np.ndarray, analytics: FrameAnalytics) -> None:
         grid = analytics.voronoi.ownership_grid
@@ -282,7 +287,6 @@ class TacticalRadarRenderer:
             blended = cv2.addWeighted(roi, 0.72, resized, 0.28, 0.0)
             roi[mask_active] = blended[mask_active]
 
-        # Crisp subtle Voronoi cell boundaries
         for p0_m, p1_m in analytics.voronoi.ridges_m:
             p0 = self._m_to_px(p0_m[0], p0_m[1])
             p1 = self._m_to_px(p1_m[0], p1_m[1])
@@ -308,16 +312,9 @@ class TacticalRadarRenderer:
             p1 = self._m_to_px(lane.end_m[0], lane.end_m[1])
             if lane.status == "open":
                 cv2.arrowedLine(
-                    canvas,
-                    p0,
-                    p1,
-                    THEME.passing_lane_open_bgr,
-                    thickness=2,
-                    line_type=cv2.LINE_AA,
-                    tipLength=0.08,
+                    canvas, p0, p1, THEME.passing_lane_open_bgr, thickness=2, line_type=cv2.LINE_AA, tipLength=0.08
                 )
             else:
-                # Dashed line for tight/pressured passing lane
                 self._draw_dashed_line(canvas, p0, p1, THEME.passing_lane_tight_bgr, thickness=1, dash_len=7)
 
     @staticmethod
@@ -347,33 +344,26 @@ class TacticalRadarRenderer:
         team_a_poss_pct: float,
         team_b_poss_pct: float,
     ) -> None:
-        """Render sleek dark broadcast telemetry sidebar on left of radar panel."""
         pad = 14
         w = self.hud_width - 2 * pad
         x0 = pad
 
-        # Panel background + right accent divider
         cv2.rectangle(canvas, (0, 0), (self.hud_width - 2, self.panel_height), THEME.hud_panel_bgr, -1)
         cv2.line(canvas, (self.hud_width - 2, 0), (self.hud_width - 2, self.panel_height), THEME.hud_border_bgr, 2)
 
         font = cv2.FONT_HERSHEY_SIMPLEX
-
-        # Brand Header + Clock
         cv2.putText(canvas, "PITCHRADAR PRO", (x0, 28), font, 0.56, (125, 225, 145), 2, cv2.LINE_AA)
         mins = int(analytics.timestamp_sec // 60)
         secs = analytics.timestamp_sec % 60.0
-        clock = f"{mins:02d}:{secs:04.1f}"
-        cv2.putText(canvas, f"LIVE TELEMETRY  {clock}", (x0, 48), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
+        cv2.putText(canvas, f"LIVE TELEMETRY  {mins:02d}:{secs:04.1f}", (x0, 48), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
         cv2.line(canvas, (x0, 58), (x0 + w, 58), THEME.hud_border_bgr, 1)
 
-        # Team Legend Swatches
         y = 80
         cv2.circle(canvas, (x0 + 7, y - 4), 6, self.palette.team_a_bgr, -1, cv2.LINE_AA)
         cv2.putText(canvas, "TEAM A", (x0 + 20, y), font, 0.44, THEME.hud_text_bgr, 1, cv2.LINE_AA)
         cv2.circle(canvas, (x0 + w // 2 + 12, y - 4), 6, self.palette.team_b_bgr, -1, cv2.LINE_AA)
         cv2.putText(canvas, "TEAM B", (x0 + w // 2 + 25, y), font, 0.44, THEME.hud_text_bgr, 1, cv2.LINE_AA)
 
-        # Voronoi Pitch Control Bar
         y = 112
         va = analytics.voronoi.team_a_pct
         vb = analytics.voronoi.team_b_pct
@@ -384,40 +374,22 @@ class TacticalRadarRenderer:
         cv2.putText(canvas, vb_txt, (x0 + w - tw, y + 20), font, 0.48, self.palette.team_b_bgr, 1, cv2.LINE_AA)
         self._draw_split_bar(canvas, x0, y + 28, w, 10, va / 100.0)
 
-        # Possession Bar
         y = 176
-        cv2.putText(canvas, "POSSESSION", (x0, y), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
+        cv2.putText(canvas, "CUMULATIVE POSSESSION", (x0, y), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
         cv2.putText(canvas, f"{team_a_poss_pct:.1f}%", (x0, y + 20), font, 0.48, self.palette.team_a_bgr, 1, cv2.LINE_AA)
         pb_txt = f"{team_b_poss_pct:.1f}%"
         (tw, _), _ = cv2.getTextSize(pb_txt, font, 0.48, 1)
         cv2.putText(canvas, pb_txt, (x0 + w - tw, y + 20), font, 0.48, self.palette.team_b_bgr, 1, cv2.LINE_AA)
         self._draw_split_bar(canvas, x0, y + 28, w, 10, team_a_poss_pct / 100.0)
 
-        # Compactness Hull Area
+        # Compactness Hull Area (graceful "Partial view" guard when < 5 outfield players visible)
         y = 242
         cv2.putText(canvas, "TEAM COMPACTNESS (HULL)", (x0, y), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
-        cv2.putText(
-            canvas,
-            f"A: {analytics.team_a_hull_area_m2:5.0f} m2",
-            (x0, y + 22),
-            font,
-            0.44,
-            THEME.hud_text_bgr,
-            1,
-            cv2.LINE_AA,
-        )
-        cv2.putText(
-            canvas,
-            f"B: {analytics.team_b_hull_area_m2:5.0f} m2",
-            (x0 + w // 2 + 4, y + 22),
-            font,
-            0.44,
-            THEME.hud_text_bgr,
-            1,
-            cv2.LINE_AA,
-        )
+        a_hull_txt = f"A: {analytics.team_a_hull_area_m2:4.0f} m2" if analytics.team_a_hull_area_m2 is not None else "A: Partial"
+        b_hull_txt = f"B: {analytics.team_b_hull_area_m2:4.0f} m2" if analytics.team_b_hull_area_m2 is not None else "B: Partial"
+        cv2.putText(canvas, a_hull_txt, (x0, y + 22), font, 0.42, THEME.hud_text_bgr, 1, cv2.LINE_AA)
+        cv2.putText(canvas, b_hull_txt, (x0 + w // 2 + 4, y + 22), font, 0.42, THEME.hud_text_bgr, 1, cv2.LINE_AA)
 
-        # Live Peak Speed & Passing Lanes
         y = 296
         top_speed = max((p.speed_kmh for p in analytics.players), default=0.0)
         open_lanes = sum(1 for ln in analytics.passing_lanes if ln.status == "open")
@@ -428,7 +400,6 @@ class TacticalRadarRenderer:
         cv2.putText(canvas, "OPEN PASSING LANES", (x0, y), font, 0.38, THEME.hud_muted_bgr, 1, cv2.LINE_AA)
         cv2.putText(canvas, f"{open_lanes} DETECTED", (x0, y + 22), font, 0.48, THEME.passing_lane_open_bgr, 1, cv2.LINE_AA)
 
-        # Ball Speed Footer
         y = self.panel_height - 20
         ball_txt = (
             f"BALL: {analytics.ball.speed_kmh:4.1f} km/h"
@@ -474,7 +445,6 @@ def compose_split_screen(
     divider = np.full((4, target_w, 3), (38, 62, 42), dtype=np.uint8)
     combined = np.vstack([top, divider, radar_frame_bgr])
 
-    # Ensure strictly even H and W for libx264 yuv420p
     ch, cw = combined.shape[:2]
     if ch % 2 != 0:
         combined = combined[:-1, :]

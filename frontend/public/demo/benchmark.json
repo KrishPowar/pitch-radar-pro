@@ -1,0 +1,38 @@
+{
+  "pipeline_version": "2.0",
+  "clip_label": "Synthetic 3s Broadcast Benchmark (960x540 @ 25fps)",
+  "hardware": "CPU (Intel64 Family 6 Model 183 Stepping 1, GenuineIntel)",
+  "device": "cpu",
+  "model_source": "yolo11m.pt",
+  "reid_mode": "histogram",
+  "jersey_ocr_enabled": false,
+  "frame_count": 75,
+  "duration_sec": 3.0,
+  "total_wall_sec": 22.86,
+  "throughput_fps": 3.28,
+  "total_ms_per_frame": 304.81,
+  "stages_ms_per_frame": {
+    "decode": 1.97,
+    "detect_track": 200.23,
+    "homography": 48.27,
+    "clustering": 6.91,
+    "reid": 1.7,
+    "analytics": 11.18,
+    "events": 0.3,
+    "render_encode": 22.0
+  },
+  "peak_rss_mb": 693.4,
+  "peak_python_heap_mb": 20.6,
+  "peak_vram_mb": null,
+  "quality_metrics": {
+    "active_player_ids": 5,
+    "ghost_tracks_filtered": 1,
+    "reid_merges": 1,
+    "stitched_tracklets": 0,
+    "ball_coverage_pct": 92.0,
+    "rejected_velocity_outliers": 42,
+    "outlier_rejection_pct": 13.42,
+    "mean_homography_residual_px": 0.298,
+    "calibration_confidence": 0.888
+  }
+}

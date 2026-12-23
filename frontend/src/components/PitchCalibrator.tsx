@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { RotateCcw, Undo2 } from "lucide-react";
 import {
   CalibrationConfig,
+  PitchDimensionsConfig,
   PitchLandmarksResponse,
+  PitchPreset,
   VideoMetadata,
   fetchLandmarks,
   getPreviewUrl,
@@ -14,6 +16,35 @@ interface PitchCalibratorProps {
   suggestedCalibration: CalibrationConfig;
   calibration: CalibrationConfig;
   onChange: (next: CalibrationConfig) => void;
+  pitchDimensions: PitchDimensionsConfig;
+  onPitchDimensionsChange: (next: PitchDimensionsConfig) => void;
+}
+
+const PRESET_DIMS: Record<Exclude<PitchPreset, "custom">, [number, number]> = {
+  "11v11": [105, 68],
+  "7v7": [60, 40],
+  "5v5": [40, 20],
+};
+
+function buildFallbackLandmarks(L: number, W: number): Record<string, [number, number]> {
+  const sx = L / 105;
+  const sy = W / 68;
+  const penL = Number((16.5 * sx).toFixed(2));
+  const penY0 = Number(((W - 40.32 * sy) / 2).toFixed(2));
+  const penY1 = Number((W - penY0).toFixed(2));
+  return {
+    top_left_corner: [0, 0],
+    top_right_corner: [L, 0],
+    bottom_right_corner: [L, W],
+    bottom_left_corner: [0, W],
+    halfway_top: [Number((L / 2).toFixed(2)), 0],
+    center_spot: [Number((L / 2).toFixed(2)), Number((W / 2).toFixed(2))],
+    halfway_bottom: [Number((L / 2).toFixed(2)), W],
+    left_pen_top: [penL, penY0],
+    left_pen_bottom: [penL, penY1],
+    right_pen_top: [Number((L - penL).toFixed(2)), penY0],
+    right_pen_bottom: [Number((L - penL).toFixed(2)), penY1],
+  };
 }
 
 const PIN_COLORS = ["#38BDF8", "#F97316", "#22C55E", "#EAB308"];
@@ -31,45 +62,36 @@ export const PitchCalibrator: React.FC<PitchCalibratorProps> = ({
   suggestedCalibration,
   calibration,
   onChange,
+  pitchDimensions,
+  onPitchDimensionsChange,
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [landmarksData, setLandmarksData] = useState<PitchLandmarksResponse | null>(null);
   const [hoveredLandmark, setHoveredLandmark] = useState<string | null>(null);
 
+  const pitchLen = Math.max(20, Math.min(120, Number(pitchDimensions.length_m) || 105));
+  const pitchWid = Math.max(15, Math.min(90, Number(pitchDimensions.width_m) || 68));
+
   useEffect(() => {
     let active = true;
-    fetchLandmarks()
+    fetchLandmarks(pitchDimensions.preset, pitchLen, pitchWid)
       .then((res) => {
         if (active) setLandmarksData(res);
       })
       .catch(() => {
         if (active) {
           setLandmarksData({
-            length_m: 105,
-            width_m: 68,
-            landmarks: {
-              top_left_corner: [0, 0],
-              top_right_corner: [105, 0],
-              bottom_right_corner: [105, 68],
-              bottom_left_corner: [0, 68],
-              halfway_top: [52.5, 0],
-              center_spot: [52.5, 34],
-              halfway_bottom: [52.5, 68],
-              left_pen_top: [16.5, 13.84],
-              left_pen_bottom: [16.5, 54.16],
-              right_pen_top: [88.5, 13.84],
-              right_pen_bottom: [88.5, 54.16],
-            },
+            preset: pitchDimensions.preset,
+            length_m: pitchLen,
+            width_m: pitchWid,
+            landmarks: buildFallbackLandmarks(pitchLen, pitchWid),
           });
         }
       });
     return () => {
       active = false;
     };
-  }, []);
-
-  const pitchLen = landmarksData?.length_m ?? 105;
-  const pitchWid = landmarksData?.width_m ?? 68;
+  }, [pitchDimensions.preset, pitchLen, pitchWid]);
   const imgCount = calibration.image_points.length;
   const pitchCount = calibration.pitch_points.length;
   const isManual = calibration.mode === "manual";
@@ -113,15 +135,28 @@ export const PitchCalibrator: React.FC<PitchCalibratorProps> = ({
     });
   };
 
+  const svgPad = Math.max(4, pitchLen * 0.055);
   const handleSvgFreeClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!isManual || !awaitingPitchClick || pitchCount >= 4) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const vbX = ((e.clientX - rect.left) / rect.width) * 117 - 6;
-    const vbY = ((e.clientY - rect.top) / rect.height) * 80 - 6;
+    const vbX = ((e.clientX - rect.left) / rect.width) * (pitchLen + svgPad * 2) - svgPad;
+    const vbY = ((e.clientY - rect.top) / rect.height) * (pitchWid + svgPad * 2) - svgPad;
     addPitchPoint([
       Number(Math.max(0, Math.min(pitchLen, vbX)).toFixed(2)),
       Number(Math.max(0, Math.min(pitchWid, vbY)).toFixed(2)),
     ]);
+  };
+
+  const handlePresetClick = (preset: PitchPreset) => {
+    if (preset === "custom") {
+      onPitchDimensionsChange({ preset: "custom", length_m: pitchLen, width_m: pitchWid });
+    } else {
+      const [L, W] = PRESET_DIMS[preset];
+      onPitchDimensionsChange({ preset, length_m: L, width_m: W });
+    }
+    if (isManual) {
+      onChange({ mode: "manual", image_points: [], pitch_points: [] });
+    }
   };
 
   const handleUndo = () => {
@@ -180,6 +215,76 @@ export const PitchCalibrator: React.FC<PitchCalibratorProps> = ({
             Manual 4-Point ({pairedCount}/4)
           </button>
         </div>
+      </div>
+
+      {/* Pitch Preset Selector */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#23262B] bg-[#0D0E10] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#6B7280]">
+            Pitch Format
+          </span>
+          {(["11v11", "7v7", "5v5", "custom"] as const).map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => handlePresetClick(preset)}
+              className={`rounded px-2.5 py-1 font-mono text-[11px] transition ${
+                pitchDimensions.preset === preset
+                  ? "bg-[#23262B] font-medium text-[#F3F4F6]"
+                  : "text-[#6B7280] hover:text-[#9CA3AF]"
+              }`}
+            >
+              {preset === "11v11"
+                ? "11v11 (105×68m)"
+                : preset === "7v7"
+                ? "7v7 (60×40m)"
+                : preset === "5v5"
+                ? "5v5 (40×20m)"
+                : "Custom"}
+            </button>
+          ))}
+        </div>
+
+        {pitchDimensions.preset === "custom" && (
+          <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA3AF]">
+            <label className="flex items-center gap-1">
+              <span>L</span>
+              <input
+                type="number"
+                min={20}
+                max={120}
+                step={1}
+                value={pitchDimensions.length_m}
+                onChange={(e) =>
+                  onPitchDimensionsChange({
+                    ...pitchDimensions,
+                    length_m: Number(e.target.value),
+                  })
+                }
+                className="w-16 rounded border border-[#23262B] bg-[#141619] px-1.5 py-0.5 text-[#F3F4F6]"
+              />
+              <span>m</span>
+            </label>
+            <label className="flex items-center gap-1">
+              <span>W</span>
+              <input
+                type="number"
+                min={15}
+                max={90}
+                step={1}
+                value={pitchDimensions.width_m}
+                onChange={(e) =>
+                  onPitchDimensionsChange({
+                    ...pitchDimensions,
+                    width_m: Number(e.target.value),
+                  })
+                }
+                className="w-16 rounded border border-[#23262B] bg-[#141619] px-1.5 py-0.5 text-[#F3F4F6]"
+              />
+              <span>m</span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Guidance Bar */}
@@ -317,30 +422,44 @@ export const PitchCalibrator: React.FC<PitchCalibratorProps> = ({
             }`}
           >
             <svg
-              viewBox="-6 -6 117 80"
+              viewBox={`${-svgPad} ${-svgPad} ${pitchLen + svgPad * 2} ${pitchWid + svgPad * 2}`}
               onClick={handleSvgFreeClick}
               className="block h-auto w-full select-none"
             >
               {Array.from({ length: 10 }).map((_, i) => (
                 <rect
                   key={i}
-                  x={i * 10.5}
+                  x={(i * pitchLen) / 10}
                   y={0}
-                  width={10.5}
-                  height={68}
+                  width={pitchLen / 10}
+                  height={pitchWid}
                   fill={i % 2 === 0 ? "#111A14" : "#141F18"}
                 />
               ))}
-              <g stroke="rgba(229,231,235,0.45)" strokeWidth={0.42} fill="none">
-                <rect x={0} y={0} width={105} height={68} />
-                <line x1={52.5} y1={0} x2={52.5} y2={68} />
-                <circle cx={52.5} cy={34} r={9.15} />
-                <circle cx={52.5} cy={34} r={0.45} fill="rgba(229,231,235,0.6)" />
-                <rect x={0} y={13.84} width={16.5} height={40.32} />
-                <rect x={88.5} y={13.84} width={16.5} height={40.32} />
-                <rect x={0} y={24.84} width={5.5} height={18.32} />
-                <rect x={99.5} y={24.84} width={5.5} height={18.32} />
-              </g>
+              {(() => {
+                const sx = pitchLen / 105;
+                const sy = pitchWid / 68;
+                const sMin = Math.min(sx, sy);
+                const penL = 16.5 * sx;
+                const penW = 40.32 * sy;
+                const penY = (pitchWid - penW) / 2;
+                const gaL = 5.5 * sx;
+                const gaW = 18.32 * sy;
+                const gaY = (pitchWid - gaW) / 2;
+                const cR = 9.15 * sMin;
+                return (
+                  <g stroke="rgba(229,231,235,0.45)" strokeWidth={Math.max(0.24, pitchLen * 0.004)} fill="none">
+                    <rect x={0} y={0} width={pitchLen} height={pitchWid} />
+                    <line x1={pitchLen / 2} y1={0} x2={pitchLen / 2} y2={pitchWid} />
+                    <circle cx={pitchLen / 2} cy={pitchWid / 2} r={cR} />
+                    <circle cx={pitchLen / 2} cy={pitchWid / 2} r={Math.max(0.3, pitchLen * 0.004)} fill="rgba(229,231,235,0.6)" />
+                    <rect x={0} y={penY} width={penL} height={penW} />
+                    <rect x={pitchLen - penL} y={penY} width={penL} height={penW} />
+                    <rect x={0} y={gaY} width={gaL} height={gaW} />
+                    <rect x={pitchLen - gaL} y={gaY} width={gaL} height={gaW} />
+                  </g>
+                );
+              })()}
 
               {calibration.pitch_points.length === 4 && (
                 <polygon

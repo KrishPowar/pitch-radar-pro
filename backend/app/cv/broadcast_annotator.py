@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, List, Optional, Tuple
+from typing import Deque, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -36,12 +36,43 @@ def _rects_overlap(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int], p
     )
 
 
-class BroadcastAnnotator:
-    """Renders broadcast-grade tactical graphics onto the top camera footage."""
+def split_broadcast_ball_trail(
+    vertices: Sequence[Tuple[int, float, float, Optional[float], Optional[float]]],
+    frame_width: int,
+    max_frame_gap: int = 5,
+    max_pitch_jump_m: float = 10.0,
+    max_px_frac: float = 0.25,
+) -> List[List[Tuple[float, float]]]:
+    if not vertices:
+        return []
+    max_px_jump = max(1.0, float(frame_width) * float(max_px_frac))
+    segments: List[List[Tuple[float, float]]] = [[(vertices[0][1], vertices[0][2])]]
+    for i in range(1, len(vertices)):
+        f0, u0, v0, xm0, ym0 = vertices[i - 1]
+        f1, u1, v1, xm1, ym1 = vertices[i]
+        frame_gap = f1 - f0
+        px_jump = float(np.hypot(u1 - u0, v1 - v0))
+        pitch_jump = (
+            float(np.hypot(xm1 - xm0, ym1 - ym0))
+            if (xm0 is not None and ym0 is not None and xm1 is not None and ym1 is not None)
+            else 0.0
+        )
+        if (
+            frame_gap <= 0
+            or frame_gap > max_frame_gap
+            or px_jump > max_px_jump
+            or pitch_jump > max_pitch_jump_m
+        ):
+            segments.append([(u1, v1)])
+        else:
+            segments[-1].append((u1, v1))
+    return segments
 
+
+class BroadcastAnnotator:
     def __init__(self, palette: TeamPalette, trail_length: int = 18) -> None:
         self.palette = palette
-        self._ball_trail: Deque[Tuple[float, float]] = deque(maxlen=trail_length)
+        self._ball_trail: Deque[Tuple[int, float, float, Optional[float], Optional[float]]] = deque(maxlen=trail_length)
 
     def _player_color(self, team: Optional[str], role: str) -> Tuple[int, int, int]:
         if role == "goalkeeper":
@@ -213,24 +244,31 @@ class BroadcastAnnotator:
                 lbl = "AR" if off.role == "assistant_referee" else "REF"
                 self._draw_id_badge(canvas, foot_x, foot_y + ry + 6, lbl, (55, 58, 64))
 
-        # 4. Ball trail & glowing broadcast inverted triangle
-        if analytics.ball.image_xy is not None:
+        if analytics.ball.valid and analytics.ball.image_xy is not None:
             bx, by = analytics.ball.image_xy
-            self._ball_trail.append((bx, by))
+            self._ball_trail.append(
+                (analytics.frame_idx, float(bx), float(by), analytics.ball.x_m, analytics.ball.y_m)
+            )
             if opts.ball_trail and len(self._ball_trail) >= 2:
-                pts = list(self._ball_trail)
-                n_pts = len(pts)
-                for i in range(1, n_pts):
-                    alpha = i / float(n_pts)
-                    p0 = (int(round(pts[i - 1][0])), int(round(pts[i - 1][1])))
-                    p1 = (int(round(pts[i][0])), int(round(pts[i][1])))
-                    thickness = max(1, int(round(1 + 2.5 * alpha)))
-                    col = (
-                        int(THEME.ball_accent_bgr[0] * alpha + 40 * (1 - alpha)),
-                        int(THEME.ball_accent_bgr[1] * alpha + 180 * (1 - alpha)),
-                        int(THEME.ball_accent_bgr[2] * alpha + 255 * (1 - alpha)),
-                    )
-                    cv2.line(canvas, p0, p1, col, thickness=thickness, lineType=cv2.LINE_AA)
+                segments = split_broadcast_ball_trail(
+                    list(self._ball_trail),
+                    frame_width=canvas.shape[1],
+                )
+                total_pts = max(1, len(self._ball_trail))
+                seen = 0
+                for seg in segments:
+                    for i in range(1, len(seg)):
+                        alpha = (seen + i) / float(total_pts)
+                        p0 = (int(round(seg[i - 1][0])), int(round(seg[i - 1][1])))
+                        p1 = (int(round(seg[i][0])), int(round(seg[i][1])))
+                        thickness = max(1, int(round(1 + 2.5 * alpha)))
+                        col = (
+                            int(THEME.ball_accent_bgr[0] * alpha + 40 * (1 - alpha)),
+                            int(THEME.ball_accent_bgr[1] * alpha + 180 * (1 - alpha)),
+                            int(THEME.ball_accent_bgr[2] * alpha + 255 * (1 - alpha)),
+                        )
+                        cv2.line(canvas, p0, p1, col, thickness=thickness, lineType=cv2.LINE_AA)
+                    seen += len(seg)
 
             self._draw_ball_triangle(canvas, int(round(bx)), int(round(by)))
 

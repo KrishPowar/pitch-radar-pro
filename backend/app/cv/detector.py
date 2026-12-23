@@ -13,8 +13,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
+import cv2
 import numpy as np
 import supervision as sv
 import torch
@@ -103,11 +104,89 @@ class TrackedObject:
 
 @dataclass
 class FrameDetections:
-    """Per-frame structured detections from YOLO + ByteTrack."""
-
     frame_idx: int
     players: List[TrackedObject] = field(default_factory=list)
     ball: Optional[TrackedObject] = None
+    ball_candidates: List[TrackedObject] = field(default_factory=list)
+
+
+def _patch_green_ratio(patch_bgr: np.ndarray) -> float:
+    if patch_bgr.size == 0:
+        return 0.0
+    hsv = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2HSV)
+    h = hsv[:, :, 0]
+    s = hsv[:, :, 1]
+    v = hsv[:, :, 2]
+    mask = (h >= 28) & (h <= 92) & (s >= 30) & (v >= 35)
+    return float(np.count_nonzero(mask)) / float(mask.size)
+
+
+def is_ball_candidate_on_turf(frame_bgr: np.ndarray, bbox: Sequence[float]) -> bool:
+    frame_h, frame_w = frame_bgr.shape[:2]
+    if frame_h < 16 or frame_w < 16:
+        return True
+
+    x1 = float(bbox[0])
+    y1 = float(bbox[1])
+    x2 = float(bbox[2])
+    y2 = float(bbox[3])
+    bw = max(1.0, x2 - x1)
+    bh = max(1.0, y2 - y1)
+    cx = 0.5 * (x1 + x2)
+    cy = 0.5 * (y1 + y2)
+
+    pad = max(12, min(32, int(round(1.25 * max(bw, bh)))))
+    px1 = max(0, int(round(x1)) - pad)
+    py1 = max(0, int(round(y1)) - pad)
+    px2 = min(frame_w, int(round(x2)) + pad)
+    py2 = min(frame_h, int(round(y2)) + pad)
+    patch = frame_bgr[py1:py2, px1:px2]
+    if patch.size == 0:
+        return False
+
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    green_mask = (hsv[:, :, 0] >= 28) & (hsv[:, :, 0] <= 92) & (hsv[:, :, 1] >= 30) & (hsv[:, :, 2] >= 35)
+
+    ix1 = max(0, int(round(x1)) - px1)
+    iy1 = max(0, int(round(y1)) - py1)
+    ix2 = min(patch.shape[1], int(round(x2)) - px1)
+    iy2 = min(patch.shape[0], int(round(y2)) - py1)
+    valid_ring = np.ones(green_mask.shape, dtype=bool)
+    if ix2 > ix1 and iy2 > iy1:
+        valid_ring[iy1:iy2, ix1:ix2] = False
+    ring_pixels = int(np.count_nonzero(valid_ring))
+    if ring_pixels == 0:
+        return False
+    ring_green = float(np.count_nonzero(green_mask & valid_ring)) / float(ring_pixels)
+
+    in_hud_margin = (
+        cy < 0.12 * frame_h
+        or cy > 0.94 * frame_h
+        or (cy < 0.22 * frame_h and (cx < 0.34 * frame_w or cx > 0.74 * frame_w))
+    )
+    if in_hud_margin:
+        mid_row = max(1, green_mask.shape[0] // 2)
+        upper_valid = valid_ring[:mid_row, :]
+        upper_px = int(np.count_nonzero(upper_valid))
+        upper_green = (
+            float(np.count_nonzero(green_mask[:mid_row, :] & upper_valid)) / float(upper_px)
+            if upper_px > 0
+            else 0.0
+        )
+        return ring_green >= 0.45 and upper_green >= 0.35
+
+    if ring_green >= 0.14:
+        return True
+
+    if 0.16 * frame_h <= cy <= 0.78 * frame_h and 0.08 * frame_w <= cx <= 0.92 * frame_w:
+        by1 = min(frame_h, int(round(y2)) + 4)
+        by2 = min(frame_h, by1 + max(48, int(round(0.14 * frame_h))))
+        bx1 = max(0, int(round(cx)) - 28)
+        bx2 = min(frame_w, int(round(cx)) + 28)
+        if by2 > by1 and bx2 > bx1:
+            return _patch_green_ratio(frame_bgr[by1:by2, bx1:bx2]) >= 0.30
+
+    return False
 
 
 def resolve_compute_device(
@@ -349,7 +428,18 @@ class FootballDetector:
         results = self.model.predict(**predict_kwargs)
 
         if not results or results[0].boxes is None or len(results[0].boxes) == 0:
-            return FrameDetections(frame_idx=frame_idx, players=[], ball=None)
+            roi_candidates: List[TrackedObject] = []
+            if self._last_ball_center is not None and 0 <= self._ball_miss_streak < 6:
+                self._ball_miss_streak += 1
+                roi_candidates = self._detect_balls_in_roi(frame_bgr, frame_w, frame_h)
+            best_ball = self._select_best_ball(roi_candidates, frame_w, frame_h)
+            self._update_ball_tracker_state(best_ball, frame_w, frame_h)
+            return FrameDetections(
+                frame_idx=frame_idx,
+                players=[],
+                ball=best_ball,
+                ball_candidates=roi_candidates,
+            )
 
         boxes = results[0].boxes
         xyxy_all = boxes.xyxy.detach().cpu().numpy().astype(np.float32)
@@ -377,6 +467,8 @@ class FootballDetector:
                 max_ball_dim = max(24.0, 0.085 * frame_h)
                 aspect = bw / bh
                 if bw > max_ball_dim or bh > max_ball_dim or not (0.45 <= aspect <= 2.2):
+                    continue
+                if not is_ball_candidate_on_turf(frame_bgr, bbox):
                     continue
                 ball_candidates.append(
                     TrackedObject(bbox=bbox, confidence=float(conf), role="ball", track_id=None)
@@ -414,10 +506,26 @@ class FootballDetector:
                         )
                     )
 
-        best_ball = self._select_best_ball(ball_candidates, frame_w, frame_h)
-        if best_ball is None and self._last_ball_center is not None and 0 <= self._ball_miss_streak < 6:
+        if not ball_candidates and self._last_ball_center is not None and 0 <= self._ball_miss_streak < 6:
             self._ball_miss_streak += 1
-            best_ball = self._detect_ball_in_roi(frame_bgr, frame_w, frame_h)
+            ball_candidates = self._detect_balls_in_roi(frame_bgr, frame_w, frame_h)
+
+        best_ball = self._select_best_ball(ball_candidates, frame_w, frame_h)
+        self._update_ball_tracker_state(best_ball, frame_w, frame_h)
+
+        return FrameDetections(
+            frame_idx=frame_idx,
+            players=tracked_players,
+            ball=best_ball,
+            ball_candidates=ball_candidates,
+        )
+
+    def _update_ball_tracker_state(
+        self,
+        best_ball: Optional[TrackedObject],
+        frame_w: int,
+        frame_h: int,
+    ) -> None:
         if best_ball is not None:
             new_c = np.array(best_ball.center_point, dtype=np.float32)
             if self._last_ball_center is not None:
@@ -433,16 +541,14 @@ class FootballDetector:
             if self._ball_miss_streak > 6:
                 self._ball_velocity_px = np.zeros(2, dtype=np.float32)
 
-        return FrameDetections(frame_idx=frame_idx, players=tracked_players, ball=best_ball)
-
-    def _detect_ball_in_roi(
+    def _detect_balls_in_roi(
         self,
         frame_bgr: np.ndarray,
         frame_w: int,
         frame_h: int,
-    ) -> Optional[TrackedObject]:
+    ) -> List[TrackedObject]:
         if self._last_ball_center is None or not self.ball_class_ids:
-            return None
+            return []
         rx1, ry1, rx2, ry2 = compute_ball_roi_box(
             last_center_xy=(float(self._last_ball_center[0]), float(self._last_ball_center[1])),
             velocity_xy=(float(self._ball_velocity_px[0]), float(self._ball_velocity_px[1])),
@@ -452,7 +558,7 @@ class FootballDetector:
         )
         crop = frame_bgr[ry1:ry2, rx1:rx2]
         if crop.size == 0 or crop.shape[0] < 32 or crop.shape[1] < 32:
-            return None
+            return []
         roi_conf = max(0.10, self.ball_conf * 0.72)
         kwargs = dict(
             source=crop,
@@ -467,7 +573,7 @@ class FootballDetector:
             kwargs["half"] = True
         results = self.model.predict(**kwargs)
         if not results or results[0].boxes is None or len(results[0].boxes) == 0:
-            return None
+            return []
 
         boxes = results[0].boxes
         xyxy_all = boxes.xyxy.detach().cpu().numpy().astype(np.float32)
@@ -486,8 +592,22 @@ class FootballDetector:
                 [bbox[0] + rx1, bbox[1] + ry1, bbox[2] + rx1, bbox[3] + ry1],
                 dtype=np.float32,
             )
+            if not is_ball_candidate_on_turf(frame_bgr, shifted):
+                continue
             cands.append(TrackedObject(bbox=shifted, confidence=float(conf), role="ball", track_id=None))
-        return self._select_best_ball(cands, frame_w, frame_h)
+        return cands
+
+    def _detect_ball_in_roi(
+        self,
+        frame_bgr: np.ndarray,
+        frame_w: int,
+        frame_h: int,
+    ) -> Optional[TrackedObject]:
+        return self._select_best_ball(
+            self._detect_balls_in_roi(frame_bgr, frame_w, frame_h),
+            frame_w,
+            frame_h,
+        )
 
     def _select_best_ball(
         self,

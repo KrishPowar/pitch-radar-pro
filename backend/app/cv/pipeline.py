@@ -258,6 +258,7 @@ class PitchRadarPipeline:
         raw_pass1_entities: List[List[Dict[str, object]]] = []
         raw_ball_pitch: List[Optional[Tuple[float, float]]] = []
         raw_ball_image: List[Optional[Tuple[float, float]]] = []
+        raw_ball_candidates: List[List[Dict[str, object]]] = []
         torso_samples: List[TorsoSample] = []
         track_raw_positions: Dict[int, List[Tuple[float, float]]] = defaultdict(list)
         track_reid_descriptors: Dict[int, List[np.ndarray]] = defaultdict(list)
@@ -315,6 +316,7 @@ class PitchRadarPipeline:
                     raw_pass1_entities.append([])
                     raw_ball_pitch.append(None)
                     raw_ball_image.append(None)
+                    raw_ball_candidates.append([])
                     actual_frames += 1
                     continue
 
@@ -378,11 +380,26 @@ class PitchRadarPipeline:
 
                 raw_pass1_entities.append(frame_records)
 
-                if dets.ball is not None:
-                    bcx, bcy = dets.ball.center_point
-                    bx_m, by_m = homography_tracker.project_point(bcx, bcy, clamp=True)
-                    raw_ball_pitch.append((bx_m, by_m))
-                    raw_ball_image.append((bcx, bcy))
+                cand_objs = dets.ball_candidates if dets.ball_candidates else ([dets.ball] if dets.ball is not None else [])
+                frame_ball_cands: List[Dict[str, object]] = []
+                for bcand in cand_objs:
+                    bcx, bcy = bcand.center_point
+                    bx_m, by_m = homography_tracker.project_point(bcx, bcy, clamp=False)
+                    if -0.5 <= bx_m <= active_pitch.length_m + 0.5 and -0.5 <= by_m <= active_pitch.width_m + 0.5:
+                        frame_ball_cands.append(
+                            {
+                                "x_m": bx_m,
+                                "y_m": by_m,
+                                "image_xy": (bcx, bcy),
+                                "confidence": float(bcand.confidence),
+                            }
+                        )
+                raw_ball_candidates.append(frame_ball_cands)
+
+                if frame_ball_cands:
+                    top_cand = max(frame_ball_cands, key=lambda c: float(c["confidence"]))
+                    raw_ball_pitch.append((float(top_cand["x_m"]), float(top_cand["y_m"])))
+                    raw_ball_image.append(top_cand["image_xy"])  # type: ignore[arg-type]
                 else:
                     raw_ball_pitch.append(None)
                     raw_ball_image.append(None)
@@ -443,6 +460,7 @@ class PitchRadarPipeline:
             raw_ball_image=raw_ball_image,
             fps=fps,
             pitch=active_pitch,
+            raw_ball_candidates=raw_ball_candidates,
         )
         if jersey_numbers:
             for fa in analysis.frames:

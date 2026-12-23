@@ -60,6 +60,14 @@ class OfficialFrameState:
 
 
 @dataclass
+class BallCandidate:
+    x_m: float
+    y_m: float
+    confidence: float = 0.5
+    image_xy: Optional[Tuple[float, float]] = None
+
+
+@dataclass
 class BallFrameState:
     valid: bool
     interpolated: bool
@@ -237,9 +245,257 @@ def stitch_tracklets(
     return stitched, merges
 
 
-# ---------------------------------------------------------------------------
-# 2. Ball Outlier Rejection & Cubic/Linear Interpolation
-# ---------------------------------------------------------------------------
+def filter_in_pitch_ball_candidates(
+    candidates: Sequence[BallCandidate],
+    pitch: FifaPitchDimensions = PITCH,
+    margin_m: float = 0.5,
+) -> List[BallCandidate]:
+    valid: List[BallCandidate] = []
+    for c in candidates:
+        if not (np.isfinite(c.x_m) and np.isfinite(c.y_m)):
+            continue
+        if -margin_m <= c.x_m <= pitch.length_m + margin_m and -margin_m <= c.y_m <= pitch.width_m + margin_m:
+            valid.append(c)
+    return valid
+
+
+def _coerce_ball_candidate(item: object) -> Optional[BallCandidate]:
+    if isinstance(item, BallCandidate):
+        return item
+    if isinstance(item, dict) and "x_m" in item and "y_m" in item:
+        img_raw = item.get("image_xy")
+        img_xy = (float(img_raw[0]), float(img_raw[1])) if img_raw is not None else None
+        return BallCandidate(
+            x_m=float(item["x_m"]),
+            y_m=float(item["y_m"]),
+            confidence=float(item.get("confidence", 0.5)),
+            image_xy=img_xy,
+        )
+    return None
+
+
+def _nearest_player_distance(
+    x_m: float,
+    y_m: float,
+    players_xy: Sequence[Tuple[float, float]],
+) -> float:
+    if not players_xy:
+        return 999.0
+    return min(float(np.hypot(px - x_m, py - y_m)) for px, py in players_xy)
+
+
+def detect_stationary_sideline_zones(
+    frame_candidates: Sequence[Sequence[BallCandidate]],
+    frame_players: Sequence[Sequence[Tuple[float, float]]],
+    pitch: FifaPitchDimensions = PITCH,
+    boundary_band_m: float = 1.5,
+    max_cluster_motion_m: float = 0.5,
+    min_stationary_frames: int = 15,
+    player_clear_radius_m: float = 3.0,
+) -> List[Tuple[float, float]]:
+    clusters: List[Dict[str, object]] = []
+    n_frames = len(frame_candidates)
+
+    for f_idx in range(n_frames):
+        players_xy = frame_players[f_idx] if f_idx < len(frame_players) else ()
+        for c in frame_candidates[f_idx]:
+            near_boundary = (
+                c.x_m <= boundary_band_m
+                or c.x_m >= pitch.length_m - boundary_band_m
+                or c.y_m <= boundary_band_m
+                or c.y_m >= pitch.width_m - boundary_band_m
+            )
+            if not near_boundary:
+                continue
+            if _nearest_player_distance(c.x_m, c.y_m, players_xy) <= player_clear_radius_m:
+                continue
+
+            matched = False
+            for cl in clusters:
+                cx = float(cl["cx"])
+                cy = float(cl["cy"])
+                if float(np.hypot(c.x_m - cx, c.y_m - cy)) < max_cluster_motion_m:
+                    pts = cl["pts"]
+                    assert isinstance(pts, list)
+                    xs = [p[0] for p in pts] + [c.x_m]
+                    ys = [p[1] for p in pts] + [c.y_m]
+                    span = float(np.hypot(max(xs) - min(xs), max(ys) - min(ys)))
+                    if span < max_cluster_motion_m:
+                        pts.append((c.x_m, c.y_m))
+                        frames_set = cl["frames"]
+                        assert isinstance(frames_set, set)
+                        frames_set.add(f_idx)
+                        cl["cx"] = float(np.mean(xs))
+                        cl["cy"] = float(np.mean(ys))
+                        matched = True
+                        break
+            if not matched:
+                clusters.append(
+                    {
+                        "cx": c.x_m,
+                        "cy": c.y_m,
+                        "pts": [(c.x_m, c.y_m)],
+                        "frames": {f_idx},
+                    }
+                )
+
+    zones: List[Tuple[float, float]] = []
+    for cl in clusters:
+        frames_set = cl["frames"]
+        assert isinstance(frames_set, set)
+        if len(frames_set) >= min_stationary_frames:
+            zones.append((float(cl["cx"]), float(cl["cy"])))
+    return zones
+
+
+def select_active_ball_trajectory(
+    frame_candidates: Sequence[Sequence[object]],
+    frame_players: Sequence[Sequence[Tuple[float, float]]],
+    fps: float = 25.0,
+    pitch: FifaPitchDimensions = PITCH,
+    max_speed_mps: float = 42.0,
+    dropout_frames: int = 8,
+    sideline_blacklist_radius_m: float = 1.2,
+    player_approach_radius_m: float = 3.0,
+) -> Tuple[List[Optional[Tuple[float, float]]], List[Optional[Tuple[float, float]]]]:
+    n_frames = len(frame_candidates)
+    fps = max(1.0, float(fps))
+    dt_frame = 1.0 / fps
+
+    filtered_per_frame: List[List[BallCandidate]] = []
+    for raw_list in frame_candidates:
+        coerced = [c for item in raw_list if (c := _coerce_ball_candidate(item)) is not None]
+        filtered_per_frame.append(filter_in_pitch_ball_candidates(coerced, pitch=pitch, margin_m=0.5))
+
+    stationary_zones = detect_stationary_sideline_zones(
+        filtered_per_frame,
+        frame_players,
+        pitch=pitch,
+    )
+
+    out_pitch: List[Optional[Tuple[float, float]]] = [None] * n_frames
+    out_image: List[Optional[Tuple[float, float]]] = [None] * n_frames
+
+    state_x: Optional[float] = None
+    state_y: Optional[float] = None
+    state_vx: float = 0.0
+    state_vy: float = 0.0
+    last_confirmed_frame: Optional[int] = None
+    last_confirmed_pos: Optional[Tuple[float, float]] = None
+    pending_reacq: Optional[Tuple[int, BallCandidate]] = None
+
+    def _is_blacklisted(cand: BallCandidate, players_xy: Sequence[Tuple[float, float]]) -> bool:
+        for zx, zy in stationary_zones:
+            if float(np.hypot(cand.x_m - zx, cand.y_m - zy)) <= sideline_blacklist_radius_m:
+                if _nearest_player_distance(zx, zy, players_xy) > player_approach_radius_m:
+                    return True
+        return False
+
+    def _lock(f_idx: int, cand: BallCandidate, vx: float, vy: float) -> None:
+        nonlocal state_x, state_y, state_vx, state_vy, last_confirmed_frame, last_confirmed_pos, pending_reacq
+        spd = float(np.hypot(vx, vy))
+        if spd > max_speed_mps and spd > 1e-6:
+            scale = max_speed_mps / spd
+            vx *= scale
+            vy *= scale
+        state_x = cand.x_m
+        state_y = cand.y_m
+        state_vx = vx
+        state_vy = vy
+        last_confirmed_frame = f_idx
+        last_confirmed_pos = (cand.x_m, cand.y_m)
+        pending_reacq = None
+        out_pitch[f_idx] = (cand.x_m, cand.y_m)
+        out_image[f_idx] = cand.image_xy
+
+    for f_idx in range(n_frames):
+        players_xy = frame_players[f_idx] if f_idx < len(frame_players) else ()
+        cands = [c for c in filtered_per_frame[f_idx] if not _is_blacklisted(c, players_xy)]
+        if not cands:
+            if pending_reacq is not None and (f_idx - pending_reacq[0]) > 2:
+                pending_reacq = None
+            continue
+
+        in_active_lock = (
+            last_confirmed_frame is not None
+            and last_confirmed_pos is not None
+            and (f_idx - last_confirmed_frame) <= dropout_frames
+        )
+
+        if in_active_lock:
+            assert last_confirmed_frame is not None and last_confirmed_pos is not None
+            assert state_x is not None and state_y is not None
+            gap = f_idx - last_confirmed_frame
+            dt_gap = max(dt_frame, gap * dt_frame)
+            decay = 0.85 ** gap
+            pred_x = state_x + state_vx * dt_gap * decay
+            pred_y = state_y + state_vy * dt_gap * decay
+
+            best_cand: Optional[BallCandidate] = None
+            best_score = -1e9
+            for c in cands:
+                step_dist = float(np.hypot(c.x_m - last_confirmed_pos[0], c.y_m - last_confirmed_pos[1]))
+                if (step_dist / dt_gap) > max_speed_mps:
+                    continue
+                pred_dist = float(np.hypot(c.x_m - pred_x, c.y_m - pred_y))
+                d_player = _nearest_player_distance(c.x_m, c.y_m, players_xy)
+                player_bonus = 0.85 * float(np.exp(-d_player / 6.0)) if d_player < 900.0 else 0.0
+                score = float(np.clip(c.confidence, 0.0, 1.0)) + player_bonus - 0.10 * min(pred_dist, 40.0)
+                if score > best_score:
+                    best_score = score
+                    best_cand = c
+
+            if best_cand is not None:
+                obs_vx = (best_cand.x_m - state_x) / dt_gap
+                obs_vy = (best_cand.y_m - state_y) / dt_gap
+                new_vx = 0.35 * obs_vx + 0.65 * (state_vx * decay)
+                new_vy = 0.35 * obs_vy + 0.65 * (state_vy * decay)
+                _lock(f_idx, best_cand, new_vx, new_vy)
+            continue
+
+        if pending_reacq is not None and 1 <= (f_idx - pending_reacq[0]) <= 2:
+            prev_f, prev_c = pending_reacq
+            dt_reacq = max(dt_frame, (f_idx - prev_f) * dt_frame)
+            consistent: List[Tuple[float, BallCandidate]] = []
+            for c in cands:
+                dist = float(np.hypot(c.x_m - prev_c.x_m, c.y_m - prev_c.y_m))
+                if (dist / dt_reacq) <= max_speed_mps:
+                    d_player = _nearest_player_distance(c.x_m, c.y_m, players_xy)
+                    player_bonus = 0.85 * float(np.exp(-d_player / 6.0)) if d_player < 900.0 else 0.0
+                    score = float(np.clip(c.confidence, 0.0, 1.0)) + player_bonus - 0.08 * dist
+                    consistent.append((score, c))
+            if consistent:
+                consistent.sort(key=lambda item: item[0], reverse=True)
+                chosen = consistent[0][1]
+                _lock(
+                    f_idx,
+                    chosen,
+                    (chosen.x_m - prev_c.x_m) / dt_reacq,
+                    (chosen.y_m - prev_c.y_m) / dt_reacq,
+                )
+                continue
+
+        high_conf_near: List[Tuple[float, BallCandidate]] = []
+        scored_all: List[Tuple[float, BallCandidate]] = []
+        for c in cands:
+            d_player = _nearest_player_distance(c.x_m, c.y_m, players_xy)
+            player_bonus = 0.85 * float(np.exp(-d_player / 6.0)) if d_player < 900.0 else 0.0
+            score = float(np.clip(c.confidence, 0.0, 1.0)) + player_bonus
+            scored_all.append((score, c))
+            strictly_inside = 0.0 <= c.x_m <= pitch.length_m and 0.0 <= c.y_m <= pitch.width_m
+            if strictly_inside and c.confidence >= 0.45 and d_player <= 6.0:
+                high_conf_near.append((score, c))
+
+        if high_conf_near:
+            high_conf_near.sort(key=lambda item: item[0], reverse=True)
+            _lock(f_idx, high_conf_near[0][1], 0.0, 0.0)
+        else:
+            scored_all.sort(key=lambda item: item[0], reverse=True)
+            pending_reacq = (f_idx, scored_all[0][1])
+
+    return out_pitch, out_image
+
+
 def interpolate_ball_trajectory(
     raw_pitch_positions: Sequence[Optional[Tuple[float, float]]],
     raw_image_positions: Optional[Sequence[Optional[Tuple[float, float]]]] = None,
@@ -322,6 +578,10 @@ def interpolate_ball_trajectory(
             i0, i1 = filtered_idx[k], filtered_idx[k + 1]
             gap = i1 - i0 - 1
             if gap <= 0 or gap > max_interp_gap:
+                continue
+            gap_sec = max(dt, (i1 - i0) * dt)
+            span_dist = float(np.hypot(xs_obs[k + 1] - xs_obs[k], ys_obs[k + 1] - ys_obs[k]))
+            if (span_dist / gap_sec) > max_speed_mps:
                 continue
             ts = np.arange(i0 + 1, i1, dtype=np.float64)
             if cubic_x is not None and cubic_y is not None and gap <= max_cubic_gap:
@@ -851,6 +1111,7 @@ class TacticalAnalyzer:
         raw_ball_image: Sequence[Optional[Tuple[float, float]]],
         fps: float,
         pitch: FifaPitchDimensions = PITCH,
+        raw_ball_candidates: Optional[Sequence[Sequence[object]]] = None,
     ) -> TacticalAnalysisResult:
         n_frames = len(raw_frame_players)
         fps = max(1.0, float(fps))
@@ -859,14 +1120,6 @@ class TacticalAnalyzer:
 
         stitched_frames, stitched_count = stitch_tracklets(raw_frame_players)
 
-        ball_states = interpolate_ball_trajectory(
-            raw_pitch_positions=raw_ball_pitch,
-            raw_image_positions=raw_ball_image,
-            fps=fps,
-            pitch=pitch,
-        )
-
-        # 3. Group trajectories per track_id & separate staff / officials / active players
         track_frames: Dict[int, List[int]] = defaultdict(list)
         track_positions: Dict[int, List[Tuple[float, float]]] = defaultdict(list)
         track_role: Dict[int, str] = {}
@@ -874,6 +1127,7 @@ class TacticalAnalyzer:
         staff_track_ids: set[int] = set()
         referee_track_ids: set[int] = set()
         assistant_ref_track_ids: set[int] = set()
+        active_players_xy_per_frame: List[List[Tuple[float, float]]] = [[] for _ in range(n_frames)]
 
         for f_idx, plist in enumerate(stitched_frames):
             for p in plist:
@@ -889,11 +1143,31 @@ class TacticalAnalyzer:
                 elif role == "assistant_referee":
                     assistant_ref_track_ids.add(tid)
                     team = None
+                elif team in ("A", "B"):
+                    active_players_xy_per_frame[f_idx].append((float(p["x_m"]), float(p["y_m"])))
 
                 track_frames[tid].append(f_idx)
                 track_positions[tid].append((float(p["x_m"]), float(p["y_m"])))
                 track_role[tid] = role
                 track_team[tid] = team
+
+        if raw_ball_candidates is not None:
+            sel_pitch, sel_image = select_active_ball_trajectory(
+                frame_candidates=raw_ball_candidates,
+                frame_players=active_players_xy_per_frame,
+                fps=fps,
+                pitch=pitch,
+            )
+        else:
+            sel_pitch = list(raw_ball_pitch)
+            sel_image = list(raw_ball_image)
+
+        ball_states = interpolate_ball_trajectory(
+            raw_pitch_positions=sel_pitch,
+            raw_image_positions=sel_image,
+            fps=fps,
+            pitch=pitch,
+        )
 
         # 4. Glitch-rejected kinematics + ghost-track filtering for Sprint Leaderboard
         kinematics_lookup: Dict[Tuple[int, int], Tuple[float, float, float, float, float]] = {}

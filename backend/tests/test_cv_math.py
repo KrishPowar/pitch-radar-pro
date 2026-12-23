@@ -8,6 +8,7 @@ import pytest
 
 from app.config import PITCH, THEME
 from app.cv.analytics import (
+    BallCandidate,
     PlayerFrameState,
     TacticalAnalyzer,
     compute_heatmap_grid,
@@ -17,8 +18,13 @@ from app.cv.analytics import (
     compute_track_kinematics,
     compute_voronoi_pitch_control,
     interpolate_ball_trajectory,
+    select_active_ball_trajectory,
     stitch_tracklets,
 )
+from app.cv.broadcast_annotator import split_broadcast_ball_trail
+from app.cv.detector import is_ball_candidate_on_turf
+from app.cv.radar_renderer import split_radar_ball_trail
+from app.cv.tactical_events import TacticalEventsAnalyzer
 from app.cv.homography import (
     PitchHomographyTracker,
     compute_homography,
@@ -459,3 +465,119 @@ def test_referee_isolation_staff_filtering_gk_hull_and_possession_stability() ->
     assert 30.0 <= final_a <= 60.0
     assert abs((final_a + final_b) - 100.0) < 0.2
     assert res.events == []
+
+
+def test_off_pitch_spare_ball_and_hud_logo_rejection() -> None:
+    frame = np.full((720, 1280, 3), (45, 135, 50), dtype=np.uint8)
+    cv2.rectangle(frame, (0, 0), (1280, 95), (30, 32, 36), -1)
+    cv2.circle(frame, (1180, 48), 16, (240, 240, 245), -1)
+    cv2.circle(frame, (640, 380), 9, (245, 245, 245), -1)
+
+    assert is_ball_candidate_on_turf(frame, [1164.0, 32.0, 1196.0, 64.0]) is False
+    assert is_ball_candidate_on_turf(frame, [631.0, 371.0, 649.0, 389.0]) is True
+
+    n = 12
+    players = [[(50.0, 34.0)] for _ in range(n)]
+    cands: list[list[BallCandidate]] = []
+    for f in range(n):
+        spare = BallCandidate(x_m=52.0, y_m=-2.2, confidence=0.96, image_xy=(640.0, 90.0))
+        if 4 <= f <= 6:
+            cands.append([spare])
+        else:
+            active = BallCandidate(x_m=50.5 + f * 0.2, y_m=34.0, confidence=0.48, image_xy=(640.0, 380.0))
+            cands.append([spare, active])
+
+    sel_pitch, _ = select_active_ball_trajectory(cands, players, fps=25.0)
+    for f in range(n):
+        if 4 <= f <= 6:
+            assert sel_pitch[f] is None
+        else:
+            assert sel_pitch[f] is not None
+            assert 49.0 <= sel_pitch[f][0] <= 55.0
+            assert 33.0 <= sel_pitch[f][1] <= 35.0
+
+
+def test_stationary_sideline_multiball_suppression() -> None:
+    n = 30
+    players = [[(52.5, 34.0)] for _ in range(n)]
+    cands: list[list[BallCandidate]] = []
+    for f in range(n):
+        cone_ball = BallCandidate(x_m=48.0 + (f % 2) * 0.05, y_m=0.6, confidence=0.92, image_xy=(500.0, 120.0))
+        cands.append([cone_ball])
+
+    sel_pitch, _ = select_active_ball_trajectory(cands, players, fps=25.0)
+    assert all(p is None for p in sel_pitch)
+
+    players_approach = [[(48.0, 2.0)] if f >= 20 else [(52.5, 34.0)] for f in range(n)]
+    sel_approach, _ = select_active_ball_trajectory(cands, players_approach, fps=25.0)
+    assert all(p is None for p in sel_approach[:20])
+    assert sel_approach[20] is not None
+
+
+def test_ball_teleport_rejected_no_false_pass_or_possession_flip() -> None:
+    fps = 25.0
+    n = 40
+    dummy_box = np.array([100, 100, 130, 180], dtype=np.float32)
+
+    raw_frames: list[list[dict[str, object]]] = []
+    raw_ball_cands: list[list[BallCandidate]] = []
+    for f in range(n):
+        raw_frames.append(
+            [
+                {"track_id": 1, "role": "player", "team": "A", "bbox": dummy_box, "x_m": 30.0, "y_m": 34.0},
+                {"track_id": 2, "role": "player", "team": "A", "bbox": dummy_box, "x_m": 70.0, "y_m": 34.0},
+                {"track_id": 11, "role": "player", "team": "B", "bbox": dummy_box, "x_m": 70.5, "y_m": 34.5},
+            ]
+        )
+        if f == 18:
+            raw_ball_cands.append([BallCandidate(x_m=70.2, y_m=34.2, confidence=0.95, image_xy=(900.0, 360.0))])
+        else:
+            raw_ball_cands.append([BallCandidate(x_m=30.4, y_m=34.1, confidence=0.75, image_xy=(300.0, 360.0))])
+
+    analysis = TacticalAnalyzer().analyze(
+        raw_frame_players=raw_frames,
+        raw_ball_pitch=[None] * n,
+        raw_ball_image=[None] * n,
+        fps=fps,
+        raw_ball_candidates=raw_ball_cands,
+    )
+    assert all(fa.in_possession_team == "A" for fa in analysis.frames)
+    assert analysis.frames[18].ball.x_m is not None
+    assert abs(analysis.frames[18].ball.x_m - 30.4) < 1.0
+
+    ev_res = TacticalEventsAnalyzer().analyze(analysis, fps=fps)
+    assert ev_res.pass_network["team_a"]["total_passes"] == 0
+    assert ev_res.pass_network["team_b"]["total_passes"] == 0
+
+
+def test_ball_trail_breaks_across_jumps_and_frame_gaps() -> None:
+    radar_pts = [
+        (0, 30.0, 34.0),
+        (1, 31.0, 34.0),
+        (2, 32.0, 34.0),
+        (3, 50.0, 34.0),
+        (4, 51.0, 34.0),
+        (12, 52.0, 34.0),
+        (13, 53.0, 34.0),
+    ]
+    radar_segs = split_radar_ball_trail(radar_pts, max_frame_gap=5, max_pitch_jump_m=10.0)
+    assert len(radar_segs) == 3
+    assert len(radar_segs[0]) == 3
+    assert len(radar_segs[1]) == 2
+    assert len(radar_segs[2]) == 2
+
+    bcast_pts = [
+        (0, 200.0, 300.0, 30.0, 34.0),
+        (1, 220.0, 300.0, 31.0, 34.0),
+        (2, 700.0, 300.0, 32.0, 34.0),
+        (3, 710.0, 300.0, 48.0, 34.0),
+        (10, 720.0, 300.0, 49.0, 34.0),
+    ]
+    bcast_segs = split_broadcast_ball_trail(
+        bcast_pts,
+        frame_width=1280,
+        max_frame_gap=5,
+        max_pitch_jump_m=10.0,
+        max_px_frac=0.25,
+    )
+    assert len(bcast_segs) == 4

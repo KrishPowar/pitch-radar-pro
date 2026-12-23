@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Optional, Tuple
+from typing import Deque, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -26,6 +26,26 @@ class RadarLayerOptions:
     velocity_arrows: bool = True
     officials: bool = False
     offside_line: bool = False
+
+
+def split_radar_ball_trail(
+    vertices: Sequence[Tuple[int, float, float]],
+    max_frame_gap: int = 5,
+    max_pitch_jump_m: float = 10.0,
+) -> List[List[Tuple[float, float]]]:
+    if not vertices:
+        return []
+    segments: List[List[Tuple[float, float]]] = [[(vertices[0][1], vertices[0][2])]]
+    for i in range(1, len(vertices)):
+        f0, x0, y0 = vertices[i - 1]
+        f1, x1, y1 = vertices[i]
+        frame_gap = f1 - f0
+        dist_m = float(np.hypot(x1 - x0, y1 - y0))
+        if frame_gap <= 0 or frame_gap > max_frame_gap or dist_m > max_pitch_jump_m:
+            segments.append([(x1, y1)])
+        else:
+            segments[-1].append((x1, y1))
+    return segments
 
 
 class TacticalRadarRenderer:
@@ -58,7 +78,7 @@ class TacticalRadarRenderer:
         self.pitch_y0 = (self.panel_height - self.pitch_px_h) // 2
         self.scale = scale
 
-        self._ball_trail_m: Deque[Tuple[float, float]] = deque(maxlen=trail_length)
+        self._ball_trail_m: Deque[Tuple[int, float, float]] = deque(maxlen=trail_length)
         self._base_canvas = self._build_static_pitch_canvas()
 
     def _m_to_px(self, x_m: float, y_m: float) -> Tuple[int, int]:
@@ -244,21 +264,24 @@ class TacticalRadarRenderer:
                 lbl = "AR" if off.role == "assistant_referee" else "R"
                 cv2.putText(canvas, lbl, (ox - 4, oy - r - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.28, OFFICIAL_GRAY_BGR, 1, cv2.LINE_AA)
 
-        # 6. Ball Trail & Ball Token
         if analytics.ball.valid and analytics.ball.x_m is not None and analytics.ball.y_m is not None:
-            self._ball_trail_m.append((analytics.ball.x_m, analytics.ball.y_m))
+            self._ball_trail_m.append((analytics.frame_idx, analytics.ball.x_m, analytics.ball.y_m))
             if opts.ball_trail and len(self._ball_trail_m) >= 2:
-                pts = list(self._ball_trail_m)
-                for i in range(1, len(pts)):
-                    alpha = i / float(len(pts))
-                    p0 = self._m_to_px(pts[i - 1][0], pts[i - 1][1])
-                    p1 = self._m_to_px(pts[i][0], pts[i][1])
-                    col = (
-                        int(THEME.ball_accent_bgr[0] * alpha + 60 * (1 - alpha)),
-                        int(THEME.ball_accent_bgr[1] * alpha + 150 * (1 - alpha)),
-                        int(THEME.ball_accent_bgr[2] * alpha + 220 * (1 - alpha)),
-                    )
-                    cv2.line(canvas, p0, p1, col, max(1, int(round(2.5 * alpha))), cv2.LINE_AA)
+                segments = split_radar_ball_trail(list(self._ball_trail_m))
+                total_pts = max(1, len(self._ball_trail_m))
+                seen = 0
+                for seg in segments:
+                    for i in range(1, len(seg)):
+                        alpha = (seen + i) / float(total_pts)
+                        p0 = self._m_to_px(seg[i - 1][0], seg[i - 1][1])
+                        p1 = self._m_to_px(seg[i][0], seg[i][1])
+                        col = (
+                            int(THEME.ball_accent_bgr[0] * alpha + 60 * (1 - alpha)),
+                            int(THEME.ball_accent_bgr[1] * alpha + 150 * (1 - alpha)),
+                            int(THEME.ball_accent_bgr[2] * alpha + 220 * (1 - alpha)),
+                        )
+                        cv2.line(canvas, p0, p1, col, max(1, int(round(2.5 * alpha))), cv2.LINE_AA)
+                    seen += len(seg)
 
             bx, by = self._m_to_px(analytics.ball.x_m, analytics.ball.y_m)
             cv2.circle(canvas, (bx, by), 6, THEME.ball_accent_bgr, 1, cv2.LINE_AA)

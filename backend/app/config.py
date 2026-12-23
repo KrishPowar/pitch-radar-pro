@@ -198,6 +198,7 @@ class Settings(BaseSettings):
     player_conf_threshold: float = Field(default=0.25)
     ball_conf_threshold: float = Field(default=0.18)
     iou_threshold: float = Field(default=0.50)
+    ball_imgsz: int = Field(default=0)
 
     data_dir: str = Field(default="data")
     max_upload_mb: int = Field(default=50)

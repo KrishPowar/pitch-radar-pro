@@ -240,6 +240,24 @@ class _ByteTrackWrapper:
         return out
 
 
+def compute_ball_roi_box(
+    last_center_xy: Tuple[float, float],
+    velocity_xy: Tuple[float, float],
+    frame_w: int,
+    frame_h: int,
+    roi_size: int = 384,
+) -> Tuple[int, int, int, int]:
+    size = max(64, min(int(roi_size), int(frame_w), int(frame_h)))
+    pred_x = float(last_center_xy[0]) + float(velocity_xy[0])
+    pred_y = float(last_center_xy[1]) + float(velocity_xy[1])
+    half = size // 2
+    x1 = int(round(pred_x)) - half
+    y1 = int(round(pred_y)) - half
+    x1 = max(0, min(int(frame_w) - size, x1))
+    y1 = max(0, min(int(frame_h) - size, y1))
+    return (x1, y1, x1 + size, y1 + size)
+
+
 class FootballDetector:
     """Dual-mode YOLO + ByteTrack detector for football broadcast footage."""
 
@@ -268,9 +286,19 @@ class FootballDetector:
             detector_mode=settings.detector_mode,
         )
         self.target_class_ids: List[int] = sorted(self.class_role_map.keys())
+        self.ball_class_ids: List[int] = sorted(
+            cid for cid, role in self.class_role_map.items() if role == "ball"
+        )
+        self.ball_imgsz: int = (
+            int(settings.ball_imgsz)
+            if int(settings.ball_imgsz) >= 320
+            else (1280 if self.device.startswith("cuda") else 960)
+        )
 
         self.tracker = _ByteTrackWrapper(fps=fps)
         self._last_ball_center: Optional[np.ndarray] = None
+        self._ball_velocity_px: np.ndarray = np.zeros(2, dtype=np.float32)
+        self._ball_miss_streak: int = 0
 
     def _load_model(self, configured_path: str) -> Tuple[YOLO, str]:
         cleaned = (configured_path or "").strip()
@@ -299,6 +327,8 @@ class FootballDetector:
     def reset_tracker(self, fps: float) -> None:
         self.tracker = _ByteTrackWrapper(fps=fps)
         self._last_ball_center = None
+        self._ball_velocity_px = np.zeros(2, dtype=np.float32)
+        self._ball_miss_streak = 0
 
     def detect_and_track(self, frame_bgr: np.ndarray, frame_idx: int) -> FrameDetections:
         """Run YOLO inference + ByteTrack association on a single BGR frame."""
@@ -310,6 +340,7 @@ class FootballDetector:
             conf=min_conf,
             iou=self.iou_threshold,
             classes=self.target_class_ids,
+            imgsz=self.ball_imgsz,
             device=self.device,
             verbose=False,
         )
@@ -384,7 +415,79 @@ class FootballDetector:
                     )
 
         best_ball = self._select_best_ball(ball_candidates, frame_w, frame_h)
+        if best_ball is None and self._last_ball_center is not None and 0 <= self._ball_miss_streak < 6:
+            self._ball_miss_streak += 1
+            best_ball = self._detect_ball_in_roi(frame_bgr, frame_w, frame_h)
+        if best_ball is not None:
+            new_c = np.array(best_ball.center_point, dtype=np.float32)
+            if self._last_ball_center is not None:
+                step = new_c - self._last_ball_center
+                if float(np.linalg.norm(step)) < 0.25 * float(np.hypot(frame_w, frame_h)):
+                    self._ball_velocity_px = 0.5 * step + 0.5 * self._ball_velocity_px
+                else:
+                    self._ball_velocity_px = np.zeros(2, dtype=np.float32)
+            self._last_ball_center = new_c
+            self._ball_miss_streak = 0
+        elif self._last_ball_center is not None:
+            self._ball_miss_streak += 1
+            if self._ball_miss_streak > 6:
+                self._ball_velocity_px = np.zeros(2, dtype=np.float32)
+
         return FrameDetections(frame_idx=frame_idx, players=tracked_players, ball=best_ball)
+
+    def _detect_ball_in_roi(
+        self,
+        frame_bgr: np.ndarray,
+        frame_w: int,
+        frame_h: int,
+    ) -> Optional[TrackedObject]:
+        if self._last_ball_center is None or not self.ball_class_ids:
+            return None
+        rx1, ry1, rx2, ry2 = compute_ball_roi_box(
+            last_center_xy=(float(self._last_ball_center[0]), float(self._last_ball_center[1])),
+            velocity_xy=(float(self._ball_velocity_px[0]), float(self._ball_velocity_px[1])),
+            frame_w=frame_w,
+            frame_h=frame_h,
+            roi_size=384,
+        )
+        crop = frame_bgr[ry1:ry2, rx1:rx2]
+        if crop.size == 0 or crop.shape[0] < 32 or crop.shape[1] < 32:
+            return None
+        roi_conf = max(0.10, self.ball_conf * 0.72)
+        kwargs = dict(
+            source=crop,
+            conf=roi_conf,
+            iou=self.iou_threshold,
+            classes=self.ball_class_ids,
+            imgsz=384,
+            device=self.device,
+            verbose=False,
+        )
+        if self.half:
+            kwargs["half"] = True
+        results = self.model.predict(**kwargs)
+        if not results or results[0].boxes is None or len(results[0].boxes) == 0:
+            return None
+
+        boxes = results[0].boxes
+        xyxy_all = boxes.xyxy.detach().cpu().numpy().astype(np.float32)
+        conf_all = boxes.conf.detach().cpu().numpy().astype(np.float32)
+        max_ball_dim = max(24.0, 0.085 * frame_h)
+        cands: List[TrackedObject] = []
+        for bbox, conf in zip(xyxy_all, conf_all):
+            bw = float(bbox[2] - bbox[0])
+            bh = float(bbox[3] - bbox[1])
+            if bw <= 2.0 or bh <= 2.0 or bw > max_ball_dim or bh > max_ball_dim:
+                continue
+            aspect = bw / bh
+            if not (0.45 <= aspect <= 2.2):
+                continue
+            shifted = np.array(
+                [bbox[0] + rx1, bbox[1] + ry1, bbox[2] + rx1, bbox[3] + ry1],
+                dtype=np.float32,
+            )
+            cands.append(TrackedObject(bbox=shifted, confidence=float(conf), role="ball", track_id=None))
+        return self._select_best_ball(cands, frame_w, frame_h)
 
     def _select_best_ball(
         self,

@@ -28,7 +28,7 @@ from app.cv.homography import (
 )
 from app.cv.jersey_ocr import JerseyOCRRunner
 from app.cv.radar_renderer import RadarLayerOptions, TacticalRadarRenderer, compose_split_screen
-from app.cv.reid import CrossExitReIDMatcher
+from app.cv.reid import CrossExitReIDMatcher, consolidate_referee_tracks
 from app.cv.shot_detector import BroadcastShotFilter
 from app.cv.tactical_events import TacticalEventsAnalyzer, TacticalEventsResult
 from app.cv.team_classifier import TeamClassifier, TorsoSample, TrackIdentity
@@ -426,6 +426,11 @@ class PitchRadarPipeline:
             fps=fps,
             frame_shape=(height, width),
         )
+        raw_pass1_entities, ref_merges = consolidate_referee_tracks(
+            raw_frame_entities=raw_pass1_entities,
+            fps=fps,
+        )
+        reid_merges += ref_merges
         jersey_numbers: Dict[int, int] = ocr_runner.resolve_all() if ocr_runner.enabled else {}
         stage_timings["reid"] += time.perf_counter() - t_reid_m0
 

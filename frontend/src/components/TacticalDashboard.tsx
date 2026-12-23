@@ -286,7 +286,7 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
   const fps = telemetry?.metadata.fps ?? job?.video_meta.fps ?? 30;
   const matchTitle =
     mode === "demo"
-      ? "LaLiga Broadcast Sequence — Interactive Match Showcase"
+      ? "Broadcast Match Sequence — Interactive Showcase"
       : job?.video_meta.filename ?? "Match Analysis";
 
   const handleSpeedChange = (rate: number) => {
@@ -730,7 +730,8 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
                 {(telemetry.teams.team_a.formation_hint || telemetry.teams.team_b.formation_hint) && (
                   <span className="text-[#6B7280]">
                     {" "}
-                    · {telemetry.teams.team_a.formation_hint ?? "—"} / {telemetry.teams.team_b.formation_hint ?? "—"}
+                    · {telemetry.teams.team_a.formation_hint ?? "Partial"} /{" "}
+                    {telemetry.teams.team_b.formation_hint ?? "Partial"}
                   </span>
                 )}
               </div>

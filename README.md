@@ -165,18 +165,18 @@ cd backend
 .\.venv\Scripts\python.exe scripts\benchmark.py --input path\to\clip.mp4
 ```
 
-**Measured Reference Run — CPU (`Intel64`, `yolo11m.pt`, `REID_MODE=histogram`, `ENABLE_JERSEY_OCR=false`, 960×540 @ 25 fps):**
+**Measured Reference Run — CPU (`Intel64`, `yolo11m.pt` @ `BALL_IMGSZ=960` + `384px` adaptive ball ROI, `REID_MODE=histogram`, `ENABLE_JERSEY_OCR=false`, real 34.6s `1298×702 @ 30 fps` broadcast clip, 1,038 frames):**
 
 | Stage | Latency (ms/frame) | Quality / Resource Metric | Value |
 |---|---:|---|---:|
-| Decode | `1.97 ms` | Throughput | `3.28 FPS` (`304.8 ms/f`) |
-| Detect + ByteTrack | `200.23 ms` | Ball Coverage | `92.0%` |
-| Homography + Pitch-Line Re-Anchor | `48.27 ms` | Mean Homography Residual | `0.30 px` (`88.8%` conf) |
-| Clustering (HSV + CIE-Lab K-Means) | `6.91 ms` | Re-ID Merges | `1` |
-| Cross-Exit Histogram Re-ID | `1.70 ms` | Rejected Velocity Glitches | `42` (`13.4%`) |
-| Analytics (Kinematics + Voronoi) | `11.18 ms` | Peak Process RSS | `693.4 MB` (`20.6 MB` Python heap) |
-| Tactical Events (Offside, xT, Passes, Press) | `0.30 ms` | Peak VRAM | `N/A (CPU)` |
-| Render + H.264 FFmpeg Encode | `22.00 ms` | Pipeline Version | `2.0` |
+| Decode | `1.76 ms` | Throughput | `2.16 FPS` (`463.3 ms/f`) |
+| Detect + ByteTrack + Adaptive Ball ROI | `331.48 ms` | Ball Coverage | `93.3%` |
+| Homography + Pitch-Line Re-Anchor | `31.53 ms` | Mean Homography Residual | `0.095 px` (`91.3%` conf) |
+| Clustering (HSV + CIE-Lab K-Means) | `6.62 ms` | Active IDs / Re-ID Merges | `24` / `40` |
+| Cross-Exit Histogram Re-ID + Ref Consolidation | `4.01 ms` | Rejected Velocity Glitches | `1,586` (`7.2%`) |
+| Analytics (Kinematics + Velocity Pitch Control) | `16.31 ms` | Peak Process RSS | `1,026.9 MB` (`206.1 MB` Python heap) |
+| Tactical Events (Offside, xT, Passes, Carries) | `1.90 ms` | Peak VRAM | `N/A (CPU)` |
+| Render + H.264 FFmpeg Encode | `51.27 ms` | Pipeline Version | `2.0` |
 
 ### 2. Frontend (Node 18+)
 ```powershell

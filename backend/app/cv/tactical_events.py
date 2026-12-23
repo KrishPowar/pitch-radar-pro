@@ -50,8 +50,16 @@ class TacticalEventsResult:
 def infer_team_formation(
     outfield_xs: Sequence[float],
     attacks_right: bool = True,
+    pitch: FifaPitchDimensions = PITCH,
 ) -> Optional[str]:
-    if len(outfield_xs) < 7:
+    if pitch.length_m >= 85.0:
+        min_outfield = 9
+    elif pitch.length_m >= 50.0:
+        min_outfield = 6
+    else:
+        min_outfield = 4
+
+    if len(outfield_xs) < min_outfield:
         return None
     depths = np.array(outfield_xs, dtype=np.float64)
     if not attacks_right:
@@ -61,6 +69,11 @@ def infer_team_formation(
     gaps = np.diff(depths)
     if len(gaps) < 2 or float(np.max(gaps)) < 1.5:
         return None
+
+    if n <= 5:
+        c1 = int(np.argmax(gaps)) + 1
+        c1 = max(1, min(n - 1, c1))
+        return f"{c1}-{n - c1}"
 
     best_cuts: Optional[Tuple[int, int]] = None
     best_score = -1e9
@@ -345,7 +358,7 @@ class TacticalEventsAnalyzer:
             if f_idx % max(1, int(round(fps * 0.5))) == 0:
                 for tcode, t_right in (("A", team_a_attacks_right), ("B", not team_a_attacks_right)):
                     xs_out = [p.x_m for p in fa.players if p.team == tcode and p.role == "player"]
-                    shape = infer_team_formation(xs_out, attacks_right=t_right)
+                    shape = infer_team_formation(xs_out, attacks_right=t_right, pitch=pitch)
                     if shape is not None:
                         formation_votes[tcode][shape] += 1
 

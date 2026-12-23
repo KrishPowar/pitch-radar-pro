@@ -308,3 +308,102 @@ class CrossExitReIDMatcher:
             remapped.append(out_list)
 
         return remapped, merges
+
+
+def consolidate_referee_tracks(
+    raw_frame_entities: Sequence[List[Dict[str, object]]],
+    fps: float,
+    max_gap_frames: int = 300,
+    max_speed_mps: float = 12.0,
+) -> Tuple[List[List[Dict[str, object]]], int]:
+    if not raw_frame_entities:
+        return [], 0
+
+    fps = max(1.0, float(fps))
+    ref_spans: Dict[int, Dict[str, object]] = {}
+    for f_idx, flist in enumerate(raw_frame_entities):
+        for rec in flist:
+            if str(rec.get("role", "")) != "referee":
+                continue
+            tid = int(rec["track_id"])
+            pos = (float(rec["x_m"]), float(rec["y_m"]))
+            if tid not in ref_spans:
+                ref_spans[tid] = {
+                    "start_f": f_idx,
+                    "end_f": f_idx,
+                    "start_pos": pos,
+                    "end_pos": pos,
+                    "frames": {f_idx},
+                }
+            else:
+                sp = ref_spans[tid]
+                sp["end_f"] = f_idx
+                sp["end_pos"] = pos
+                sp["frames"].add(f_idx)
+
+    if len(ref_spans) <= 1:
+        return [list(flist) for flist in raw_frame_entities], 0
+
+    ordered = sorted(ref_spans.keys(), key=lambda t: (int(ref_spans[t]["start_f"]), t))
+    parent: Dict[int, int] = {t: t for t in ordered}
+    roots: Dict[int, Dict[str, object]] = {t: dict(ref_spans[t]) for t in ordered}
+
+    def find_root(t: int) -> int:
+        while parent.get(t, t) != t:
+            parent[t] = parent[parent[t]]
+            t = parent[t]
+        return t
+
+    merges = 0
+    for tid_new in ordered:
+        new_sp = ref_spans[tid_new]
+        new_frames: set[int] = set(new_sp["frames"])  # type: ignore[arg-type]
+        best_root: Optional[int] = None
+        best_gap = max_gap_frames + 1
+
+        for cand_root, cand_sp in roots.items():
+            if cand_root == tid_new:
+                continue
+            cand_frames: set[int] = set(cand_sp["frames"])  # type: ignore[arg-type]
+            if not cand_frames.isdisjoint(new_frames):
+                continue
+            gap = int(new_sp["start_f"]) - int(cand_sp["end_f"])
+            if not (1 <= gap <= max_gap_frames):
+                continue
+            p_end = cand_sp["end_pos"]
+            p_start = new_sp["start_pos"]
+            dist_m = float(np.hypot(p_start[0] - p_end[0], p_start[1] - p_end[1]))
+            gap_sec = max(0.5, gap / fps)
+            if (dist_m / gap_sec) <= max_speed_mps and gap < best_gap:
+                best_gap = gap
+                best_root = cand_root
+
+        if best_root is not None:
+            parent[tid_new] = best_root
+            roots[best_root]["end_f"] = max(int(roots[best_root]["end_f"]), int(new_sp["end_f"]))
+            roots[best_root]["end_pos"] = new_sp["end_pos"]
+            roots[best_root]["frames"] = set(roots[best_root]["frames"]) | new_frames  # type: ignore[arg-type]
+            del roots[tid_new]
+            merges += 1
+
+    if merges == 0:
+        return [list(flist) for flist in raw_frame_entities], 0
+
+    out_frames: List[List[Dict[str, object]]] = []
+    for flist in raw_frame_entities:
+        seen_ref: set[int] = set()
+        new_flist: List[Dict[str, object]] = []
+        for rec in flist:
+            if str(rec.get("role", "")) == "referee":
+                r_tid = find_root(int(rec["track_id"]))
+                if r_tid in seen_ref:
+                    continue
+                seen_ref.add(r_tid)
+                copied = dict(rec)
+                copied["track_id"] = r_tid
+                new_flist.append(copied)
+            else:
+                new_flist.append(dict(rec))
+        out_frames.append(new_flist)
+
+    return out_frames, merges

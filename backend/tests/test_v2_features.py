@@ -424,10 +424,47 @@ def test_shot_cut_filter_velocity_pitch_control_and_formation_inference() -> Non
     assert sprint_res.team_a_pct > 50.0
     assert abs((static_res.team_a_pct + static_res.team_b_pct) - 100.0) < 0.1
 
-    # 3. Formation inference detects 4-3-3 when 10 outfielders visible and returns None on partial view (<7)
+    # 3. Formation inference detects 4-3-3 when >=9 outfielders visible and returns None on partial view (<9 on 11v11)
     xs_433 = [20.0, 21.0, 20.5, 22.0, 46.0, 47.0, 45.5, 72.0, 74.0, 73.0]
     assert infer_team_formation(xs_433, attacks_right=True) == "4-3-3"
-    assert infer_team_formation([20.0, 40.0, 60.0, 80.0], attacks_right=True) is None
+    assert infer_team_formation([20.0, 21.0, 45.0, 46.0, 47.0, 70.0, 72.0], attacks_right=True) is None
+
+
+def test_canonical_referee_consolidation_formation_presets_and_ball_roi() -> None:
+    from app.config import build_pitch_dimensions
+    from app.cv.detector import compute_ball_roi_box
+    from app.cv.reid import consolidate_referee_tracks
+    from app.cv.tactical_events import infer_team_formation
+
+    box = _dummy_box()
+    frames: list[list[dict[str, object]]] = [[] for _ in range(180)]
+    # Main referee #19 visible frames 0..30 at (50, 34), then occluded, reappears as #102 frames 90..120 at (58, 34)
+    for f in range(30):
+        frames[f].append({"track_id": 19, "role": "referee", "team": None, "bbox": box, "x_m": 50.0, "y_m": 34.0})
+    for f in range(90, 120):
+        frames[f].append({"track_id": 102, "role": "referee", "team": None, "bbox": box, "x_m": 58.0, "y_m": 34.0})
+        # Simultaneous second referee #200 on the same frames MUST NOT merge
+        frames[f].append({"track_id": 200, "role": "referee", "team": None, "bbox": box, "x_m": 60.0, "y_m": 36.0})
+        # Assistant referee #300 on touchline MUST stay untouched
+        frames[f].append({"track_id": 300, "role": "assistant_referee", "team": None, "bbox": box, "x_m": 55.0, "y_m": -1.5})
+
+    consolidated, ref_merges = consolidate_referee_tracks(frames, fps=25.0, max_gap_frames=300)
+    assert ref_merges == 1
+    ref_ids_at_100 = {int(r["track_id"]) for r in consolidated[100] if r["role"] == "referee"}
+    assert ref_ids_at_100 == {19, 200}
+    ar_ids_at_100 = {int(r["track_id"]) for r in consolidated[100] if r["role"] == "assistant_referee"}
+    assert ar_ids_at_100 == {300}
+
+    # 5v5 preset allows formation on 4 outfielders while 11v11 requires >=9
+    p5 = build_pitch_dimensions("5v5")
+    assert infer_team_formation([8.0, 9.0, 26.0, 28.0], attacks_right=True, pitch=p5) == "2-2"
+    assert infer_team_formation([20.0, 21.0, 45.0, 46.0, 47.0, 70.0, 72.0, 73.0], attacks_right=True, pitch=PITCH) is None
+
+    # Adaptive ROI box predicts velocity position and stays strictly inside frame bounds
+    x1, y1, x2, y2 = compute_ball_roi_box((1250.0, 20.0), (40.0, -30.0), frame_w=1280, frame_h=720, roi_size=384)
+    assert (x2 - x1) == 384 and (y2 - y1) == 384
+    assert 0 <= x1 and x2 <= 1280 and 0 <= y1 and y2 <= 720
+
 
 
 

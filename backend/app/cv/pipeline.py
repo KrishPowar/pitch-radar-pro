@@ -33,6 +33,7 @@ from app.cv.shot_detector import BroadcastShotFilter
 from app.cv.tactical_events import TacticalEventsAnalyzer, TacticalEventsResult
 from app.cv.team_classifier import TeamClassifier, TorsoSample, TrackIdentity
 from app.cv.zones import compute_zone_analytics
+from app.cv.game_review import compute_game_review
 
 logger = logging.getLogger(__name__)
 
@@ -507,6 +508,14 @@ class PitchRadarPipeline:
             team_a_attacks_right=events_result.team_a_attacks_right,
             pitch=active_pitch,
         )
+        game_review = compute_game_review(
+            frames=analysis.frames,
+            events=analysis.events,
+            fps=fps,
+            team_a_attacks_right=events_result.team_a_attacks_right,
+            pitch=active_pitch,
+            zones_summary=zones_summary,
+        )
         stage_timings["events"] += time.perf_counter() - t_ev0
 
         # ------------------------------------------------------------------
@@ -600,6 +609,7 @@ class PitchRadarPipeline:
             analysis=analysis,
             events_result=events_result,
             zones_summary=zones_summary,
+            game_review=game_review,
             palette=palette,
             homog_diag=homog_diag,
             width=width,
@@ -662,6 +672,7 @@ class PitchRadarPipeline:
         analysis: TacticalAnalysisResult,
         events_result: TacticalEventsResult,
         zones_summary: Dict[str, object],
+        game_review: Dict[str, object],
         palette,
         homog_diag: HomographyDiagnostics,
         width: int,
@@ -793,6 +804,7 @@ class PitchRadarPipeline:
             "moments": events_result.moments,
             "pass_network": events_result.pass_network,
             "zones_summary": zones_summary,
+            "game_review": game_review,
             "possession_timeline": analysis.possession_timeline,
             "sprint_leaderboard": [asdict(s) for s in analysis.sprint_leaderboard],
             "heatmaps": analysis.heatmaps,

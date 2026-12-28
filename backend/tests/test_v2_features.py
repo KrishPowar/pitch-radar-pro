@@ -529,6 +529,89 @@ def test_tactical_zones_transitions_and_busquets_positional_lens() -> None:
     assert "FREE MAN #2 IN Z14" in busquets.headline
 
 
+def test_game_review_play_grading_eval_bar_and_domino_chains() -> None:
+    from app.cv.game_review import classify_move_grade, compute_game_review
+    from app.cv.zones import compute_zone_analytics
+
+    assert classify_move_grade(0.45, 0.0, 2, 5.0, False, False, 14) == ("brilliant", "!!")
+    assert classify_move_grade(0.30, 0.10, 1, 6.0, False, False, 11) == ("best", "!")
+    assert classify_move_grade(0.02, 0.65, 0, 6.0, False, False, 8) == ("inaccuracy", "?!")
+    assert classify_move_grade(-0.70, 0.50, 0, 2.0, True, False, 8) == ("mistake", "?")
+    assert classify_move_grade(-0.80, 0.50, 0, 2.0, True, True, 2) == ("blunder", "??")
+
+    box = _dummy_box()
+    fps = 25.0
+    frames: list[FrameAnalytics] = []
+    for f in range(60):
+        # Off-ball runner #3 runs from Z11 (60, 34) into Z14 (78, 34) around f=15, dragging defender #11 by 4m
+        runner_x = 60.0 if f < 15 else 78.0
+        opp_y = 32.0 if f < 15 else 36.5
+        players = [
+            PlayerFrameState(1, "player", "A", box, 52.0, 34.0),
+            PlayerFrameState(2, "player", "A", box, 76.0, 24.0),
+            PlayerFrameState(3, "player", "A", box, runner_x, 34.0),
+            PlayerFrameState(11, "player", "B", box, 64.0, opp_y),
+            PlayerFrameState(12, "player", "B", box, 70.0, 30.0),
+        ]
+        vor = compute_voronoi_pitch_control([(p.x_m, p.y_m, p.team) for p in players], grid_w=40, grid_h=24)
+        bx = 52.5 if f < 35 else 76.0
+        by = 34.0 if f < 35 else 24.0
+        frames.append(
+            FrameAnalytics(
+                frame_idx=f,
+                timestamp_sec=round(f / fps, 3),
+                players=players,
+                officials=[],
+                ball=BallFrameState(valid=True, interpolated=False, x_m=bx, y_m=by, speed_kmh=18.0),
+                voronoi=vor,
+                team_a_hull_m=None,
+                team_a_hull_area_m2=None,
+                team_b_hull_m=None,
+                team_b_hull_area_m2=None,
+                passing_lanes=[],
+                in_possession_team="A",
+                ball_carrier_id=1 if f < 35 else 2,
+                team_a_xt_pct=52.0 if f < 35 else 68.0,
+                team_b_xt_pct=48.0 if f < 35 else 32.0,
+            )
+        )
+
+    zones_summary = compute_zone_analytics(frames, fps=fps, team_a_attacks_right=True, pitch=PITCH)
+    events = [
+        {
+            "event_type": "pass_event",
+            "frame": 35,
+            "timestamp_sec": 1.4,
+            "details": {
+                "team": "A",
+                "from_track_id": 1,
+                "to_track_id": 2,
+                "defenders_bypassed": 2,
+                "distance_m": 26.0,
+            },
+        }
+    ]
+
+    review = compute_game_review(
+        frames=frames,
+        events=events,
+        fps=fps,
+        team_a_attacks_right=True,
+        pitch=PITCH,
+        zones_summary=zones_summary,
+    )
+    assert len(review["eval_timeline"]) > 0
+    assert all(-5.0 <= pt["eval_score"] <= 5.0 for pt in review["eval_timeline"])
+    assert len(review["graded_plays"]) == 1
+    assert review["graded_plays"][0]["grade"] == "brilliant"
+    assert review["graded_plays"][0]["symbol"] == "!!"
+    assert review["team_a"]["accuracy_pct"] == 100.0
+    assert len(review["domino_chains"]) >= 1
+    assert review["domino_chains"][0]["runner_track_id"] == 3
+    assert len(review["player_impact"]) >= 2
+
+
+
 
 
 

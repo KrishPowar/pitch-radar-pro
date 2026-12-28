@@ -239,6 +239,87 @@ export interface ZonesSummary {
   players: Record<string, PlayerZoneProfile>;
 }
 
+export type PlayGrade = "brilliant" | "best" | "good" | "inaccuracy" | "mistake" | "blunder";
+
+export interface BestLineOption {
+  from_xy: [number, number];
+  to_xy: [number, number];
+  to_track_id: number;
+  to_zone: string;
+  to_lane: string;
+  expected_delta_eval: number;
+}
+
+export interface GradedPlay {
+  id: string;
+  frame: number;
+  timestamp_sec: number;
+  team: "A" | "B";
+  actor_track_id: number;
+  target_track_id: number;
+  action_type: "pass" | "carry" | "turnover";
+  action_label: string;
+  grade: PlayGrade;
+  symbol: string;
+  delta_eval: number;
+  eval_after: number;
+  xt_gain: number;
+  defenders_bypassed: number;
+  from_xy: [number, number];
+  to_xy: [number, number];
+  from_zone: string;
+  to_zone: string;
+  reason: string;
+  best_line: BestLineOption | null;
+}
+
+export interface DominoChain {
+  id: string;
+  start_sec: number;
+  end_sec: number;
+  team: "A" | "B";
+  runner_track_id: number;
+  play_id: string;
+  delta_eval: number;
+  steps: string[];
+}
+
+export interface PlayerImpactEntry {
+  track_id: number;
+  jersey_number: number | null;
+  team: "A" | "B";
+  impact_score: number;
+  accuracy_pct: number;
+  graded_actions: number;
+  brilliant_or_best: number;
+  offball_dominoes: number;
+}
+
+export interface EvalTimelinePoint {
+  frame: number;
+  timestamp_sec: number;
+  eval_score: number;
+  tempo_index: number;
+  momentum_delta: number;
+  in_possession_team: string | null;
+}
+
+export interface TeamReviewSummary {
+  accuracy_pct: number;
+  total_graded: number;
+  counts: Record<PlayGrade, number>;
+  avg_delta_eval: number;
+}
+
+export interface GameReviewReport {
+  eval_timeline: EvalTimelinePoint[];
+  graded_plays: GradedPlay[];
+  domino_chains: DominoChain[];
+  player_impact: PlayerImpactEntry[];
+  team_a: TeamReviewSummary;
+  team_b: TeamReviewSummary;
+}
+
 export interface PossessionTimelinePoint {
   timestamp_sec: number;
   team_a_possession_pct: number;
@@ -356,6 +437,7 @@ export interface TelemetryExport {
   moments?: TacticalMoment[];
   pass_network?: PassNetworkCollection;
   zones_summary?: ZonesSummary;
+  game_review?: GameReviewReport;
   possession_timeline: PossessionTimelinePoint[];
   sprint_leaderboard: SprintLeaderboardEntry[];
   heatmaps: HeatmapCollection;

@@ -347,6 +347,7 @@ class TelemetryExport(BaseModel):
     moments: List[TacticalMoment] = Field(default_factory=list)
     pass_network: Optional[PassNetworkCollection] = None
     zones_summary: Optional[Dict[str, Any]] = None
+    game_review: Optional[Dict[str, Any]] = None
     possession_timeline: List[PossessionTimelinePoint]
     sprint_leaderboard: List[SprintLeaderboardEntry]
     heatmaps: HeatmapCollection

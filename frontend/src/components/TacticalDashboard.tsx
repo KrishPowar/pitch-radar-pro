@@ -22,7 +22,10 @@ import {
 } from "lucide-react";
 import { LiveTacticalRadar } from "./LiveTacticalRadar";
 import { TacticalCardExporter } from "./TacticalCardExporter";
+import { TacticalGameReview } from "./TacticalGameReview";
+import { buildClientGameReview, getEvalAtTime } from "../utils/gameReview";
 import {
+  GradedPlay,
   JobStatusResponse,
   PassNetworkEdge,
   PassNetworkNode,
@@ -248,6 +251,7 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
   const [hoveredEdge, setHoveredEdge] = useState<PassNetworkEdge | null>(null);
   const [hoveredNode, setHoveredNode] = useState<PassNetworkNode | null>(null);
   const [cardExporterOpen, setCardExporterOpen] = useState(false);
+  const [selectedGradedPlay, setSelectedGradedPlay] = useState<GradedPlay | null>(null);
 
   const videoSrc =
     mode === "live" && job ? getVideoUrl(job.job_id, false) : getDemoVideoUrl();
@@ -308,6 +312,16 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
     if (!vid || !Number.isFinite(tsSec)) return;
     vid.currentTime = Math.max(0, Math.min(vid.duration || tsSec, tsSec));
   };
+
+  const gameReview = useMemo(
+    () => (telemetry ? buildClientGameReview(telemetry) : null),
+    [telemetry]
+  );
+
+  const liveEvalScore = useMemo(
+    () => (gameReview ? getEvalAtTime(gameReview.eval_timeline, currentTime) : 0),
+    [gameReview, currentTime]
+  );
 
   const speedTimeline = useMemo(() => {
     if (!telemetry) return [];
@@ -742,7 +756,19 @@ export const TacticalDashboard: React.FC<TacticalDashboardProps> = ({
             telemetry={telemetry}
             currentTime={currentTime}
             onSeek={seekToTimestamp}
+            liveEvalScore={liveEvalScore}
+            activeGradedPlay={selectedGradedPlay}
           />
+
+          {gameReview && (
+            <TacticalGameReview
+              review={gameReview}
+              currentTime={currentTime}
+              selectedPlayId={selectedGradedPlay?.id ?? null}
+              onSelectPlay={setSelectedGradedPlay}
+              onSeek={seekToTimestamp}
+            />
+          )}
 
           {/* Timelines Row */}
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">

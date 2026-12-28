@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FramePlayerTelemetry,
   FrameTelemetry,
+  GradedPlay,
   OfficialFrameTelemetry,
   TelemetryExport,
   ZoneTransition,
 } from "../api/client";
+import { GRADE_STYLE } from "./TacticalGameReview";
 import {
   COL_EDGES_NORM,
   ROW_EDGES_NORM,
@@ -19,6 +21,8 @@ interface LiveTacticalRadarProps {
   telemetry: TelemetryExport;
   currentTime: number;
   onSeek?: (timestampSec: number) => void;
+  liveEvalScore?: number;
+  activeGradedPlay?: GradedPlay | null;
 }
 
 const TEAM_A_COLOR = "#38BDF8";
@@ -70,6 +74,8 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({
   telemetry,
   currentTime,
   onSeek,
+  liveEvalScore,
+  activeGradedPlay,
 }) => {
   const voronoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showVoronoi, setShowVoronoi] = useState(true);
@@ -317,7 +323,39 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-md border border-[#23262B] bg-[#101713]">
+      <div className="flex items-stretch gap-2.5">
+        {liveEvalScore !== undefined && (
+          <div
+            className="relative flex w-8 shrink-0 flex-col justify-between overflow-hidden rounded-md border border-[#23262B] bg-[#0D0E10]"
+            title={`Live Tactical Eval: ${liveEvalScore >= 0 ? "+" : ""}${liveEvalScore.toFixed(2)} (+Team A / -Team B)`}
+          >
+            {(() => {
+              const clamped = Math.max(-4.5, Math.min(4.5, liveEvalScore));
+              const teamAPct = Math.max(6, Math.min(94, 50 + (clamped / 4.5) * 44));
+              return (
+                <>
+                  <div
+                    className="w-full transition-all duration-150"
+                    style={{ height: `${100 - teamAPct}%`, backgroundColor: "rgba(249,115,22,0.55)" }}
+                  />
+                  <div
+                    className="w-full transition-all duration-150"
+                    style={{ height: `${teamAPct}%`, backgroundColor: "rgba(56,189,248,0.62)" }}
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-[#F3F4F6]/40" />
+                  <span className="pointer-events-none absolute inset-x-0 top-1.5 text-center font-mono text-[9px] font-bold tabular-nums text-[#F3F4F6]">
+                    {liveEvalScore < 0 ? Math.abs(liveEvalScore).toFixed(1) : "B"}
+                  </span>
+                  <span className="pointer-events-none absolute inset-x-0 bottom-1.5 text-center font-mono text-[9px] font-bold tabular-nums text-[#0D0E10]">
+                    {liveEvalScore >= 0 ? `+${liveEvalScore.toFixed(1)}` : "A"}
+                  </span>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+      <div className="relative flex-1 overflow-hidden rounded-md border border-[#23262B] bg-[#101713]">
         <div className="relative w-full" style={{ aspectRatio: `${pitchLen} / ${pitchWid}` }}>
           <svg viewBox={`0 0 ${pitchLen} ${pitchWid}`} className="absolute inset-0 h-full w-full">
             {Array.from({ length: 12 }).map((_, i) => (
@@ -620,6 +658,79 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({
               );
             })}
 
+            {activeGradedPlay && (() => {
+              const gStyle = GRADE_STYLE[activeGradedPlay.grade];
+              const actColor = activeGradedPlay.team === "A" ? TEAM_A_COLOR : TEAM_B_COLOR;
+              const [fx, fy] = activeGradedPlay.from_xy;
+              const [tx, ty] = activeGradedPlay.to_xy;
+              return (
+                <g>
+                  <line
+                    x1={fx}
+                    y1={fy}
+                    x2={tx}
+                    y2={ty}
+                    stroke={actColor}
+                    strokeWidth={0.75}
+                    strokeOpacity={0.95}
+                  />
+                  <circle
+                    cx={tx}
+                    cy={ty}
+                    r={2.5}
+                    fill="#0D0E10"
+                    stroke={gStyle.color}
+                    strokeWidth={0.55}
+                  />
+                  <text
+                    x={tx}
+                    y={ty}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill={gStyle.color}
+                    fontSize={1.7}
+                    fontWeight="800"
+                    fontFamily="JetBrains Mono, monospace"
+                  >
+                    {gStyle.symbol}
+                  </text>
+                  {activeGradedPlay.best_line && (
+                    <>
+                      <line
+                        x1={activeGradedPlay.best_line.from_xy[0]}
+                        y1={activeGradedPlay.best_line.from_xy[1]}
+                        x2={activeGradedPlay.best_line.to_xy[0]}
+                        y2={activeGradedPlay.best_line.to_xy[1]}
+                        stroke={EMERALD_COLOR}
+                        strokeWidth={0.65}
+                        strokeDasharray="1.8 1.1"
+                      />
+                      <circle
+                        cx={activeGradedPlay.best_line.to_xy[0]}
+                        cy={activeGradedPlay.best_line.to_xy[1]}
+                        r={2.6}
+                        fill="rgba(34,197,94,0.16)"
+                        stroke={EMERALD_COLOR}
+                        strokeWidth={0.45}
+                      />
+                      <text
+                        x={activeGradedPlay.best_line.to_xy[0]}
+                        y={Math.max(2.6, activeGradedPlay.best_line.to_xy[1] - 3.4)}
+                        textAnchor="middle"
+                        fill={EMERALD_COLOR}
+                        fontSize={1.7}
+                        fontWeight="700"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        BEST · {activeGradedPlay.best_line.to_zone} (+
+                        {activeGradedPlay.best_line.expected_delta_eval.toFixed(2)})
+                      </text>
+                    </>
+                  )}
+                </g>
+              );
+            })()}
+
             {activeFrame.ball.valid && activeFrame.ball.x_m !== null && activeFrame.ball.y_m !== null && (
               <circle
                 cx={activeFrame.ball.x_m}
@@ -632,6 +743,7 @@ export const LiveTacticalRadar: React.FC<LiveTacticalRadarProps> = ({
             )}
           </svg>
         </div>
+      </div>
       </div>
 
       {showBusquets && busquetsRead && (

@@ -611,6 +611,51 @@ def test_game_review_play_grading_eval_bar_and_domino_chains() -> None:
     assert len(review["player_impact"]) >= 2
 
 
+def test_evolution_catalog_statsbomb_normalizer_and_endpoints(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from app.evolution import compare_dynasties, get_evolution_catalog, normalize_statsbomb_events
+    from app.main import create_app
+
+    cat = get_evolution_catalog()
+    assert len(cat["dynasties"]) == 6
+    assert len(cat["era_trends"]) >= 6
+    assert len(cat["player_dna"]) == 6
+    for dna in cat["player_dna"]:
+        policy_sum = sum(dna["action_policy"].values())
+        assert abs(policy_sum - 1.0) < 0.02
+
+    cmp_res = compare_dynasties(cat["dynasties"][0], cat["dynasties"][-1])
+    assert 15.0 <= cmp_res["similarity_pct"] <= 99.5
+    assert len(cmp_res["takeaways"]) >= 1
+
+    sb_events = [
+        {"minute": 1, "team": {"name": "Barcelona"}, "type": {"name": "Pass"}, "location": [90.0, 40.0], "pass": {"end_location": [105.0, 40.0]}},
+        {"minute": 2, "team": {"name": "Barcelona"}, "type": {"name": "Pass"}, "location": [85.0, 22.0], "pass": {"end_location": [96.0, 38.0]}},
+        {"minute": 3, "team": {"name": "Barcelona"}, "type": {"name": "Pressure"}, "location": [70.0, 35.0]},
+        {"minute": 4, "team": {"name": "Opponent"}, "type": {"name": "Pass"}, "location": [30.0, 40.0]},
+        {"minute": 5, "team": {"name": "Opponent"}, "type": {"name": "Pass"}, "location": [40.0, 30.0]},
+    ]
+    norm = normalize_statsbomb_events(sb_events, team_name="Barcelona", dynasty_id="sb_test")
+    assert norm["id"] == "sb_test"
+    assert norm["metrics"]["zone14_share_pct"] > 0.0
+    assert norm["metrics"]["half_space_share_pct"] > 0.0
+    assert norm["metrics"]["ppda"] >= 4.0
+
+    app = create_app(data_dir=tmp_path / "evo_api_data")
+    with TestClient(app) as client:
+        r_cat = client.get("/api/evolution/catalog")
+        assert r_cat.status_code == 200
+        assert len(r_cat.json()["dynasties"]) == 6
+
+        r_cmp = client.get("/api/evolution/compare?a=barca_2011&b=spain_2024")
+        assert r_cmp.status_code == 200
+        assert "similarity_pct" in r_cmp.json()
+
+        r_bad = client.get("/api/evolution/compare?a=barca_2011&b=unknown_team")
+        assert r_bad.status_code == 400
+
+
+
 
 
 

@@ -1,0 +1,1845 @@
+{
+  "dynasties": [
+    {
+      "id": "barca_2011",
+      "name": "FC Barcelona 2010/11",
+      "short_name": "2011 Bar\u00e7a",
+      "era": "2010\u201311",
+      "year": 2011,
+      "manager": "Pep Guardiola",
+      "archetype": "Juego de Posici\u00f3n \u00b7 False 9 Triangle Overload",
+      "formation": "4-3-3",
+      "source": "StatsBomb Open Data (LaLiga 2010/11) benchmark",
+      "accent_hex": "#38BDF8",
+      "metrics": {
+        "def_line_height_m": 48.2,
+        "compactness_m2": 1180.0,
+        "zone14_share_pct": 24.8,
+        "half_space_share_pct": 31.4,
+        "pass_tempo_per_min": 17.8,
+        "ppda": 6.4,
+        "possession_pct": 68.5,
+        "directness_index": 0.34
+      },
+      "zone_weights": {
+        "Z8": 0.68,
+        "Z11": 0.92,
+        "Z13": 0.72,
+        "Z14": 1.0,
+        "Z15": 0.84,
+        "Z17": 0.76
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 6.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 29.9,
+            "y_m": 9.1
+          },
+          {
+            "role": "LCB",
+            "x_m": 28.3,
+            "y_m": 24.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 28.3,
+            "y_m": 43.5
+          },
+          {
+            "role": "RB",
+            "x_m": 35.3,
+            "y_m": 59.4
+          },
+          {
+            "role": "DM",
+            "x_m": 40.1,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 50.4,
+            "y_m": 22.3
+          },
+          {
+            "role": "RCM",
+            "x_m": 49.3,
+            "y_m": 45.1
+          },
+          {
+            "role": "LW",
+            "x_m": 63.4,
+            "y_m": 11.7
+          },
+          {
+            "role": "F9",
+            "x_m": 59.6,
+            "y_m": 35.6
+          },
+          {
+            "role": "RW",
+            "x_m": 64.4,
+            "y_m": 55.2
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 14.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 47.0,
+            "y_m": 10.5
+          },
+          {
+            "role": "LCB",
+            "x_m": 45.5,
+            "y_m": 25.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 45.5,
+            "y_m": 43.0
+          },
+          {
+            "role": "RB",
+            "x_m": 52.0,
+            "y_m": 58.0
+          },
+          {
+            "role": "DM",
+            "x_m": 56.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 66.0,
+            "y_m": 23.0
+          },
+          {
+            "role": "RCM",
+            "x_m": 65.0,
+            "y_m": 44.5
+          },
+          {
+            "role": "LW",
+            "x_m": 78.0,
+            "y_m": 13.0
+          },
+          {
+            "role": "F9",
+            "x_m": 74.5,
+            "y_m": 35.5
+          },
+          {
+            "role": "RW",
+            "x_m": 79.0,
+            "y_m": 54.0
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 18.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 58.9,
+            "y_m": 12.8
+          },
+          {
+            "role": "LCB",
+            "x_m": 57.7,
+            "y_m": 25.9
+          },
+          {
+            "role": "RCB",
+            "x_m": 57.7,
+            "y_m": 42.1
+          },
+          {
+            "role": "RB",
+            "x_m": 63.2,
+            "y_m": 55.6
+          },
+          {
+            "role": "DM",
+            "x_m": 67.1,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 75.3,
+            "y_m": 24.1
+          },
+          {
+            "role": "RCM",
+            "x_m": 74.4,
+            "y_m": 43.5
+          },
+          {
+            "role": "LW",
+            "x_m": 85.6,
+            "y_m": 15.1
+          },
+          {
+            "role": "F9",
+            "x_m": 82.6,
+            "y_m": 35.4
+          },
+          {
+            "role": "RW",
+            "x_m": 86.5,
+            "y_m": 52.0
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 20.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 65.1,
+            "y_m": 11.9
+          },
+          {
+            "role": "LCB",
+            "x_m": 63.9,
+            "y_m": 25.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 63.9,
+            "y_m": 42.5
+          },
+          {
+            "role": "RB",
+            "x_m": 69.0,
+            "y_m": 56.6
+          },
+          {
+            "role": "DM",
+            "x_m": 72.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 79.9,
+            "y_m": 23.7
+          },
+          {
+            "role": "RCM",
+            "x_m": 79.1,
+            "y_m": 43.9
+          },
+          {
+            "role": "LW",
+            "x_m": 89.2,
+            "y_m": 14.3
+          },
+          {
+            "role": "F9",
+            "x_m": 86.5,
+            "y_m": 35.4
+          },
+          {
+            "role": "RW",
+            "x_m": 90.0,
+            "y_m": 52.8
+          }
+        ]
+      },
+      "signature_traits": [
+        "Single pivot (Busquets) splitting between CBs to bait first press",
+        "False 9 (Messi) dropping into Zone 14 to create a 4v3 midfield diamond",
+        "6-second counter-press immediately upon ball loss (PPDA 6.4)"
+      ]
+    },
+    {
+      "id": "real_2017",
+      "name": "Real Madrid 2016/17",
+      "short_name": "2017 Real Madrid",
+      "era": "2016\u201317",
+      "year": 2017,
+      "manager": "Zinedine Zidane",
+      "archetype": "Asymmetric Diamond \u00b7 Crossing & Transition Control",
+      "formation": "4-3-1-2",
+      "source": "UCL & LaLiga 2016/17 event-tracking benchmark",
+      "accent_hex": "#E5E7EB",
+      "metrics": {
+        "def_line_height_m": 43.5,
+        "compactness_m2": 1390.0,
+        "zone14_share_pct": 21.2,
+        "half_space_share_pct": 27.8,
+        "pass_tempo_per_min": 14.2,
+        "ppda": 9.8,
+        "possession_pct": 57.4,
+        "directness_index": 0.56
+      },
+      "zone_weights": {
+        "Z7": 0.65,
+        "Z10": 0.78,
+        "Z11": 0.85,
+        "Z14": 0.88,
+        "Z16": 0.82,
+        "Z18": 0.84
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 4.2,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 35.3,
+            "y_m": 8.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 25.6,
+            "y_m": 25.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 25.6,
+            "y_m": 42.5
+          },
+          {
+            "role": "RB",
+            "x_m": 34.3,
+            "y_m": 60.0
+          },
+          {
+            "role": "DM",
+            "x_m": 36.4,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 44.0,
+            "y_m": 20.8
+          },
+          {
+            "role": "RCM",
+            "x_m": 47.2,
+            "y_m": 46.2
+          },
+          {
+            "role": "AM",
+            "x_m": 56.9,
+            "y_m": 30.8
+          },
+          {
+            "role": "LS",
+            "x_m": 68.3,
+            "y_m": 23.9
+          },
+          {
+            "role": "RS",
+            "x_m": 69.4,
+            "y_m": 42.5
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 10.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 50.0,
+            "y_m": 9.5
+          },
+          {
+            "role": "LCB",
+            "x_m": 41.0,
+            "y_m": 26.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 41.0,
+            "y_m": 42.0
+          },
+          {
+            "role": "RB",
+            "x_m": 49.0,
+            "y_m": 58.5
+          },
+          {
+            "role": "DM",
+            "x_m": 51.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 58.0,
+            "y_m": 21.5
+          },
+          {
+            "role": "RCM",
+            "x_m": 61.0,
+            "y_m": 45.5
+          },
+          {
+            "role": "AM",
+            "x_m": 70.0,
+            "y_m": 31.0
+          },
+          {
+            "role": "LS",
+            "x_m": 80.5,
+            "y_m": 24.5
+          },
+          {
+            "role": "RS",
+            "x_m": 81.5,
+            "y_m": 42.0
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 14.1,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 59.2,
+            "y_m": 11.9
+          },
+          {
+            "role": "LCB",
+            "x_m": 51.4,
+            "y_m": 26.8
+          },
+          {
+            "role": "RCB",
+            "x_m": 51.4,
+            "y_m": 41.2
+          },
+          {
+            "role": "RB",
+            "x_m": 58.3,
+            "y_m": 56.0
+          },
+          {
+            "role": "DM",
+            "x_m": 60.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 66.0,
+            "y_m": 22.8
+          },
+          {
+            "role": "RCM",
+            "x_m": 68.6,
+            "y_m": 44.4
+          },
+          {
+            "role": "AM",
+            "x_m": 76.4,
+            "y_m": 31.3
+          },
+          {
+            "role": "LS",
+            "x_m": 85.4,
+            "y_m": 25.4
+          },
+          {
+            "role": "RS",
+            "x_m": 86.3,
+            "y_m": 41.2
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 16.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 65.8,
+            "y_m": 11.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 58.8,
+            "y_m": 26.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 58.8,
+            "y_m": 41.5
+          },
+          {
+            "role": "RB",
+            "x_m": 65.0,
+            "y_m": 57.0
+          },
+          {
+            "role": "DM",
+            "x_m": 66.6,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 72.1,
+            "y_m": 22.2
+          },
+          {
+            "role": "RCM",
+            "x_m": 74.4,
+            "y_m": 44.8
+          },
+          {
+            "role": "AM",
+            "x_m": 81.4,
+            "y_m": 31.2
+          },
+          {
+            "role": "LS",
+            "x_m": 89.6,
+            "y_m": 25.1
+          },
+          {
+            "role": "RS",
+            "x_m": 90.4,
+            "y_m": 41.5
+          }
+        ]
+      },
+      "signature_traits": [
+        "Full-backs (Marcelo & Carvajal) providing full touchline width",
+        "Free-roaming #10 (Isco) linking left half-space overloads with Kroos",
+        "Controlled mid-block conserving energy for explosive vertical switches"
+      ]
+    },
+    {
+      "id": "liverpool_2020",
+      "name": "Liverpool 2019/20",
+      "short_name": "2020 Liverpool",
+      "era": "2019\u201320",
+      "year": 2020,
+      "manager": "J\u00fcrgen Klopp",
+      "archetype": "Gegenpress \u00b7 Full-Back Playmaking & Half-Space Strikes",
+      "formation": "4-3-3",
+      "source": "Premier League 2019/20 tactical benchmark",
+      "accent_hex": "#EF4444",
+      "metrics": {
+        "def_line_height_m": 51.4,
+        "compactness_m2": 1260.0,
+        "zone14_share_pct": 16.9,
+        "half_space_share_pct": 33.2,
+        "pass_tempo_per_min": 15.4,
+        "ppda": 6.9,
+        "possession_pct": 61.2,
+        "directness_index": 0.62
+      },
+      "zone_weights": {
+        "Z10": 0.82,
+        "Z12": 0.88,
+        "Z13": 0.94,
+        "Z15": 0.96,
+        "Z16": 0.84,
+        "Z18": 0.86
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 9.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 42.6,
+            "y_m": 7.5
+          },
+          {
+            "role": "LCB",
+            "x_m": 33.4,
+            "y_m": 25.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 33.4,
+            "y_m": 42.5
+          },
+          {
+            "role": "RB",
+            "x_m": 44.2,
+            "y_m": 60.5
+          },
+          {
+            "role": "DM",
+            "x_m": 42.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 49.6,
+            "y_m": 21.3
+          },
+          {
+            "role": "RCM",
+            "x_m": 49.6,
+            "y_m": 46.7
+          },
+          {
+            "role": "LW",
+            "x_m": 64.7,
+            "y_m": 18.6
+          },
+          {
+            "role": "CF",
+            "x_m": 59.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 65.8,
+            "y_m": 49.4
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 16.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 58.0,
+            "y_m": 9.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 49.5,
+            "y_m": 26.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 49.5,
+            "y_m": 42.0
+          },
+          {
+            "role": "RB",
+            "x_m": 59.5,
+            "y_m": 59.0
+          },
+          {
+            "role": "DM",
+            "x_m": 57.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 64.5,
+            "y_m": 22.0
+          },
+          {
+            "role": "RCM",
+            "x_m": 64.5,
+            "y_m": 46.0
+          },
+          {
+            "role": "LW",
+            "x_m": 78.5,
+            "y_m": 19.5
+          },
+          {
+            "role": "CF",
+            "x_m": 74.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 79.5,
+            "y_m": 48.5
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 21.4,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 69.8,
+            "y_m": 11.5
+          },
+          {
+            "role": "LCB",
+            "x_m": 62.5,
+            "y_m": 26.8
+          },
+          {
+            "role": "RCB",
+            "x_m": 62.5,
+            "y_m": 41.2
+          },
+          {
+            "role": "RB",
+            "x_m": 71.1,
+            "y_m": 56.5
+          },
+          {
+            "role": "DM",
+            "x_m": 69.3,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 75.4,
+            "y_m": 23.2
+          },
+          {
+            "role": "RCM",
+            "x_m": 75.4,
+            "y_m": 44.8
+          },
+          {
+            "role": "LW",
+            "x_m": 87.4,
+            "y_m": 20.9
+          },
+          {
+            "role": "CF",
+            "x_m": 83.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 88.3,
+            "y_m": 47.0
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 23.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 73.7,
+            "y_m": 10.5
+          },
+          {
+            "role": "LCB",
+            "x_m": 67.1,
+            "y_m": 26.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 67.1,
+            "y_m": 41.5
+          },
+          {
+            "role": "RB",
+            "x_m": 74.9,
+            "y_m": 57.5
+          },
+          {
+            "role": "DM",
+            "x_m": 73.3,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 78.8,
+            "y_m": 22.7
+          },
+          {
+            "role": "RCM",
+            "x_m": 78.8,
+            "y_m": 45.3
+          },
+          {
+            "role": "LW",
+            "x_m": 89.7,
+            "y_m": 20.4
+          },
+          {
+            "role": "CF",
+            "x_m": 86.2,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 90.5,
+            "y_m": 47.6
+          }
+        ]
+      },
+      "signature_traits": [
+        "Ultra-high defensive line (51.4m) squeezing vertical space to ~28m",
+        "Inverted wingers (Man\u00e9 & Salah) attacking inside half-space channels",
+        "Diagonal full-back-to-full-back switches bypassing crowded Zone 14"
+      ]
+    },
+    {
+      "id": "argentina_2022",
+      "name": "Argentina 2022 World Cup",
+      "short_name": "2022 Argentina",
+      "era": "2022 WC",
+      "year": 2022,
+      "manager": "Lionel Scaloni",
+      "archetype": "Asymmetric Pocket Overload \u00b7 Dynamic 4-3-3 / 4-4-2",
+      "formation": "4-3-3",
+      "source": "StatsBomb Open Data (FIFA World Cup 2022) benchmark",
+      "accent_hex": "#60A5FA",
+      "metrics": {
+        "def_line_height_m": 44.8,
+        "compactness_m2": 1310.0,
+        "zone14_share_pct": 23.6,
+        "half_space_share_pct": 29.5,
+        "pass_tempo_per_min": 14.9,
+        "ppda": 8.7,
+        "possession_pct": 58.1,
+        "directness_index": 0.48
+      },
+      "zone_weights": {
+        "Z8": 0.72,
+        "Z11": 0.86,
+        "Z14": 0.96,
+        "Z15": 0.92,
+        "Z13": 0.75,
+        "Z17": 0.8
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 5.2,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 32.1,
+            "y_m": 9.6
+          },
+          {
+            "role": "LCB",
+            "x_m": 27.2,
+            "y_m": 25.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 27.2,
+            "y_m": 42.5
+          },
+          {
+            "role": "RB",
+            "x_m": 36.4,
+            "y_m": 58.9
+          },
+          {
+            "role": "DM",
+            "x_m": 38.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 49.9,
+            "y_m": 21.3
+          },
+          {
+            "role": "RCM",
+            "x_m": 46.1,
+            "y_m": 47.2
+          },
+          {
+            "role": "LW",
+            "x_m": 62.3,
+            "y_m": 13.3
+          },
+          {
+            "role": "CF",
+            "x_m": 67.7,
+            "y_m": 30.8
+          },
+          {
+            "role": "RW",
+            "x_m": 59.6,
+            "y_m": 47.2
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 11.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 47.0,
+            "y_m": 11.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 42.5,
+            "y_m": 26.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 42.5,
+            "y_m": 42.0
+          },
+          {
+            "role": "RB",
+            "x_m": 51.0,
+            "y_m": 57.5
+          },
+          {
+            "role": "DM",
+            "x_m": 53.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 63.5,
+            "y_m": 22.0
+          },
+          {
+            "role": "RCM",
+            "x_m": 60.0,
+            "y_m": 46.5
+          },
+          {
+            "role": "LW",
+            "x_m": 75.0,
+            "y_m": 14.5
+          },
+          {
+            "role": "CF",
+            "x_m": 80.0,
+            "y_m": 31.0
+          },
+          {
+            "role": "RW",
+            "x_m": 72.5,
+            "y_m": 46.5
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 15.6,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 57.6,
+            "y_m": 13.3
+          },
+          {
+            "role": "LCB",
+            "x_m": 53.8,
+            "y_m": 26.8
+          },
+          {
+            "role": "RCB",
+            "x_m": 53.8,
+            "y_m": 41.2
+          },
+          {
+            "role": "RB",
+            "x_m": 61.1,
+            "y_m": 55.2
+          },
+          {
+            "role": "DM",
+            "x_m": 62.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 71.8,
+            "y_m": 23.2
+          },
+          {
+            "role": "RCM",
+            "x_m": 68.8,
+            "y_m": 45.2
+          },
+          {
+            "role": "LW",
+            "x_m": 81.7,
+            "y_m": 16.4
+          },
+          {
+            "role": "CF",
+            "x_m": 86.0,
+            "y_m": 31.3
+          },
+          {
+            "role": "RW",
+            "x_m": 79.6,
+            "y_m": 45.2
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 17.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 63.6,
+            "y_m": 12.4
+          },
+          {
+            "role": "LCB",
+            "x_m": 60.1,
+            "y_m": 26.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 60.1,
+            "y_m": 41.5
+          },
+          {
+            "role": "RB",
+            "x_m": 66.7,
+            "y_m": 56.1
+          },
+          {
+            "role": "DM",
+            "x_m": 68.3,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 76.4,
+            "y_m": 22.7
+          },
+          {
+            "role": "RCM",
+            "x_m": 73.7,
+            "y_m": 45.8
+          },
+          {
+            "role": "LW",
+            "x_m": 85.4,
+            "y_m": 15.7
+          },
+          {
+            "role": "CF",
+            "x_m": 89.3,
+            "y_m": 31.2
+          },
+          {
+            "role": "RW",
+            "x_m": 83.5,
+            "y_m": 45.8
+          }
+        ]
+      },
+      "signature_traits": [
+        "Right half-space gravity around Messi paired with vertical runs by \u00c1lvarez",
+        "Midfield trio rotating to cover right-channel defensive transitions",
+        "Compact mid-block baiting opponents before rapid vertical combinations"
+      ]
+    },
+    {
+      "id": "mancity_2023",
+      "name": "Man City 2022/23 Treble",
+      "short_name": "2023 Man City",
+      "era": "2022\u201323",
+      "year": 2023,
+      "manager": "Pep Guardiola",
+      "archetype": "3-2-4-1 Box Midfield \u00b7 Rest-Defense Dominance",
+      "formation": "3-2-4-1",
+      "source": "Premier League & UCL 2022/23 tactical benchmark",
+      "accent_hex": "#22D3EE",
+      "metrics": {
+        "def_line_height_m": 52.6,
+        "compactness_m2": 1095.0,
+        "zone14_share_pct": 22.1,
+        "half_space_share_pct": 36.8,
+        "pass_tempo_per_min": 18.6,
+        "ppda": 7.2,
+        "possession_pct": 65.8,
+        "directness_index": 0.41
+      },
+      "zone_weights": {
+        "Z11": 0.9,
+        "Z13": 0.94,
+        "Z14": 0.92,
+        "Z15": 0.96,
+        "Z17": 0.9,
+        "Z12": 0.85
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 10.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 33.4,
+            "y_m": 18.1
+          },
+          {
+            "role": "CCB",
+            "x_m": 32.3,
+            "y_m": 34.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 33.4,
+            "y_m": 49.9
+          },
+          {
+            "role": "LDM",
+            "x_m": 43.1,
+            "y_m": 27.1
+          },
+          {
+            "role": "RDM",
+            "x_m": 43.1,
+            "y_m": 40.9
+          },
+          {
+            "role": "LW",
+            "x_m": 59.8,
+            "y_m": 7.0
+          },
+          {
+            "role": "LAM",
+            "x_m": 57.1,
+            "y_m": 23.9
+          },
+          {
+            "role": "RAM",
+            "x_m": 57.1,
+            "y_m": 44.1
+          },
+          {
+            "role": "RW",
+            "x_m": 59.8,
+            "y_m": 61.0
+          },
+          {
+            "role": "ST",
+            "x_m": 69.5,
+            "y_m": 34.0
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 18.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 50.5,
+            "y_m": 19.0
+          },
+          {
+            "role": "CCB",
+            "x_m": 49.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 50.5,
+            "y_m": 49.0
+          },
+          {
+            "role": "LDM",
+            "x_m": 59.5,
+            "y_m": 27.5
+          },
+          {
+            "role": "RDM",
+            "x_m": 59.5,
+            "y_m": 40.5
+          },
+          {
+            "role": "LW",
+            "x_m": 75.0,
+            "y_m": 8.5
+          },
+          {
+            "role": "LAM",
+            "x_m": 72.5,
+            "y_m": 24.5
+          },
+          {
+            "role": "RAM",
+            "x_m": 72.5,
+            "y_m": 43.5
+          },
+          {
+            "role": "RW",
+            "x_m": 75.0,
+            "y_m": 59.5
+          },
+          {
+            "role": "ST",
+            "x_m": 84.0,
+            "y_m": 34.0
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 22.3,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 62.6,
+            "y_m": 20.5
+          },
+          {
+            "role": "CCB",
+            "x_m": 61.8,
+            "y_m": 34.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 62.6,
+            "y_m": 47.5
+          },
+          {
+            "role": "LDM",
+            "x_m": 70.0,
+            "y_m": 28.1
+          },
+          {
+            "role": "RDM",
+            "x_m": 70.0,
+            "y_m": 39.9
+          },
+          {
+            "role": "LW",
+            "x_m": 82.7,
+            "y_m": 11.1
+          },
+          {
+            "role": "LAM",
+            "x_m": 80.6,
+            "y_m": 25.4
+          },
+          {
+            "role": "RAM",
+            "x_m": 80.6,
+            "y_m": 42.5
+          },
+          {
+            "role": "RW",
+            "x_m": 82.7,
+            "y_m": 57.0
+          },
+          {
+            "role": "ST",
+            "x_m": 90.1,
+            "y_m": 34.0
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 23.6,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 66.7,
+            "y_m": 19.9
+          },
+          {
+            "role": "CCB",
+            "x_m": 66.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 66.7,
+            "y_m": 48.1
+          },
+          {
+            "role": "LDM",
+            "x_m": 73.4,
+            "y_m": 27.9
+          },
+          {
+            "role": "RDM",
+            "x_m": 73.4,
+            "y_m": 40.1
+          },
+          {
+            "role": "LW",
+            "x_m": 84.9,
+            "y_m": 10.0
+          },
+          {
+            "role": "LAM",
+            "x_m": 83.0,
+            "y_m": 25.1
+          },
+          {
+            "role": "RAM",
+            "x_m": 83.0,
+            "y_m": 42.9
+          },
+          {
+            "role": "RW",
+            "x_m": 84.9,
+            "y_m": 58.0
+          },
+          {
+            "role": "ST",
+            "x_m": 91.5,
+            "y_m": 34.0
+          }
+        ]
+      },
+      "signature_traits": [
+        "Center-back stepping into double pivot (Stones + Rodri) forming a 3-2 rest defense",
+        "Tightest modern compactness hull (1,095 m\u00b2) suffocating counter-attacks",
+        "Dual #8s occupying both left & right half-spaces simultaneously (36.8% share)"
+      ]
+    },
+    {
+      "id": "spain_2024",
+      "name": "Spain Euro 2024",
+      "short_name": "2024 Spain",
+      "era": "Euro 2024",
+      "year": 2024,
+      "manager": "Luis de la Fuente",
+      "archetype": "Hybrid Positional Play \u00b7 1v1 Wingers + High Press",
+      "formation": "4-3-3",
+      "source": "StatsBomb Open Data (UEFA Euro 2024) benchmark",
+      "accent_hex": "#F97316",
+      "metrics": {
+        "def_line_height_m": 50.8,
+        "compactness_m2": 1140.0,
+        "zone14_share_pct": 20.4,
+        "half_space_share_pct": 35.1,
+        "pass_tempo_per_min": 16.8,
+        "ppda": 6.1,
+        "possession_pct": 62.4,
+        "directness_index": 0.54
+      },
+      "zone_weights": {
+        "Z11": 0.86,
+        "Z13": 0.92,
+        "Z14": 0.86,
+        "Z15": 0.95,
+        "Z16": 0.88,
+        "Z18": 0.9
+      },
+      "phases": {
+        "build_up": [
+          {
+            "role": "GK",
+            "x_m": 9.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 36.6,
+            "y_m": 8.6
+          },
+          {
+            "role": "LCB",
+            "x_m": 31.8,
+            "y_m": 25.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 31.8,
+            "y_m": 43.0
+          },
+          {
+            "role": "RB",
+            "x_m": 35.6,
+            "y_m": 59.4
+          },
+          {
+            "role": "DM",
+            "x_m": 41.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 53.4,
+            "y_m": 22.3
+          },
+          {
+            "role": "RCM",
+            "x_m": 52.3,
+            "y_m": 44.6
+          },
+          {
+            "role": "LW",
+            "x_m": 65.8,
+            "y_m": 9.1
+          },
+          {
+            "role": "ST",
+            "x_m": 68.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 65.8,
+            "y_m": 58.9
+          }
+        ],
+        "mid_block": [
+          {
+            "role": "GK",
+            "x_m": 16.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 53.0,
+            "y_m": 10.0
+          },
+          {
+            "role": "LCB",
+            "x_m": 48.5,
+            "y_m": 25.5
+          },
+          {
+            "role": "RCB",
+            "x_m": 48.5,
+            "y_m": 42.5
+          },
+          {
+            "role": "RB",
+            "x_m": 52.0,
+            "y_m": 58.0
+          },
+          {
+            "role": "DM",
+            "x_m": 57.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 68.5,
+            "y_m": 23.0
+          },
+          {
+            "role": "RCM",
+            "x_m": 67.5,
+            "y_m": 44.0
+          },
+          {
+            "role": "LW",
+            "x_m": 80.0,
+            "y_m": 10.5
+          },
+          {
+            "role": "ST",
+            "x_m": 82.0,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 80.0,
+            "y_m": 57.5
+          }
+        ],
+        "high_press": [
+          {
+            "role": "GK",
+            "x_m": 20.7,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 65.0,
+            "y_m": 12.4
+          },
+          {
+            "role": "LCB",
+            "x_m": 61.1,
+            "y_m": 26.4
+          },
+          {
+            "role": "RCB",
+            "x_m": 61.1,
+            "y_m": 41.6
+          },
+          {
+            "role": "RB",
+            "x_m": 64.1,
+            "y_m": 55.6
+          },
+          {
+            "role": "DM",
+            "x_m": 68.9,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 78.3,
+            "y_m": 24.1
+          },
+          {
+            "role": "RCM",
+            "x_m": 77.5,
+            "y_m": 43.0
+          },
+          {
+            "role": "LW",
+            "x_m": 88.2,
+            "y_m": 12.8
+          },
+          {
+            "role": "ST",
+            "x_m": 89.9,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 88.2,
+            "y_m": 55.2
+          }
+        ],
+        "final_third": [
+          {
+            "role": "GK",
+            "x_m": 22.1,
+            "y_m": 34.0
+          },
+          {
+            "role": "LB",
+            "x_m": 68.9,
+            "y_m": 11.4
+          },
+          {
+            "role": "LCB",
+            "x_m": 65.4,
+            "y_m": 26.0
+          },
+          {
+            "role": "RCB",
+            "x_m": 65.4,
+            "y_m": 42.0
+          },
+          {
+            "role": "RB",
+            "x_m": 68.1,
+            "y_m": 56.6
+          },
+          {
+            "role": "DM",
+            "x_m": 72.4,
+            "y_m": 34.0
+          },
+          {
+            "role": "LCM",
+            "x_m": 81.0,
+            "y_m": 23.7
+          },
+          {
+            "role": "RCM",
+            "x_m": 80.2,
+            "y_m": 43.4
+          },
+          {
+            "role": "LW",
+            "x_m": 89.9,
+            "y_m": 11.9
+          },
+          {
+            "role": "ST",
+            "x_m": 91.5,
+            "y_m": 34.0
+          },
+          {
+            "role": "RW",
+            "x_m": 89.9,
+            "y_m": 56.1
+          }
+        ]
+      },
+      "signature_traits": [
+        "Direct 1v1 touchline wingers (Williams & Yamal) stretching backlines horizontally",
+        "Relentless front-foot pressing (PPDA 6.1) anchored by Rodri's screening",
+        "Faster verticality (+59% directness vs 2011 Bar\u00e7a) without losing rest-defense control"
+      ]
+    }
+  ],
+  "era_trends": [
+    {
+      "year": 2010,
+      "era": "2010\u201311",
+      "def_line_height_m": 41.2,
+      "compactness_m2": 1580,
+      "half_space_pct": 21.5,
+      "ppda": 11.4,
+      "pass_tempo": 13.8
+    },
+    {
+      "year": 2013,
+      "era": "2013\u201314",
+      "def_line_height_m": 43.4,
+      "compactness_m2": 1490,
+      "half_space_pct": 24.2,
+      "ppda": 10.1,
+      "pass_tempo": 14.5
+    },
+    {
+      "year": 2016,
+      "era": "2016\u201317",
+      "def_line_height_m": 45.1,
+      "compactness_m2": 1395,
+      "half_space_pct": 27.6,
+      "ppda": 9.2,
+      "pass_tempo": 15.1
+    },
+    {
+      "year": 2019,
+      "era": "2019\u201320",
+      "def_line_height_m": 48.6,
+      "compactness_m2": 1275,
+      "half_space_pct": 31.8,
+      "ppda": 7.6,
+      "pass_tempo": 16.0
+    },
+    {
+      "year": 2022,
+      "era": "2022\u201323",
+      "def_line_height_m": 50.4,
+      "compactness_m2": 1185,
+      "half_space_pct": 34.4,
+      "ppda": 6.9,
+      "pass_tempo": 16.9
+    },
+    {
+      "year": 2024,
+      "era": "2024\u201326",
+      "def_line_height_m": 51.6,
+      "compactness_m2": 1135,
+      "half_space_pct": 35.8,
+      "ppda": 6.4,
+      "pass_tempo": 17.3
+    }
+  ],
+  "player_dna": [
+    {
+      "id": "busquets_2012",
+      "name": "Sergio Busquets",
+      "as_of_date": "2012-06-30",
+      "team_context": "FC Barcelona / Spain",
+      "role": "Single Pivot (Regista)",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z8",
+        "Z11",
+        "Z5"
+      ],
+      "gravity_m": 2.4,
+      "press_resistance": 96,
+      "zone_occupancy": {
+        "Z5": 0.62,
+        "Z8": 1.0,
+        "Z11": 0.88,
+        "Z14": 0.44,
+        "Z7": 0.48,
+        "Z9": 0.52
+      },
+      "action_policy": {
+        "line_break_pass": 0.34,
+        "wall_pass": 0.42,
+        "progressive_carry": 0.08,
+        "wide_switch": 0.14,
+        "shot": 0.02
+      },
+      "signature_summary": "Baits pressing triggers with body feints, manipulates cover shadows, and releases interiors into Zone 14 on 1\u20132 touches.",
+      "what_if_hook": "Stabilizes rest defense & cuts midfield turnovers when inserted into any possession-heavy 4-3-3."
+    },
+    {
+      "id": "messi_2022",
+      "name": "Lionel Messi",
+      "as_of_date": "2022-12-18",
+      "team_context": "Argentina (2022 WC)",
+      "role": "Right Half-Space Creator",
+      "preferred_foot": "Left",
+      "primary_zones": [
+        "Z14",
+        "Z15",
+        "Z11"
+      ],
+      "gravity_m": 4.1,
+      "press_resistance": 98,
+      "zone_occupancy": {
+        "Z11": 0.7,
+        "Z12": 0.74,
+        "Z14": 1.0,
+        "Z15": 0.94,
+        "Z17": 0.62,
+        "Z18": 0.55
+      },
+      "action_policy": {
+        "line_break_pass": 0.38,
+        "wall_pass": 0.21,
+        "progressive_carry": 0.22,
+        "wide_switch": 0.06,
+        "shot": 0.13
+      },
+      "signature_summary": "Highest defender gravity in modern football (+4.1m pull), collapsing double-teams in Z14/Z15 to free opposite half-space runners.",
+      "what_if_hook": "Forces defending blocks 3\u20134m deeper, spiking teammates' open-lane xT even when off the ball."
+    },
+    {
+      "id": "dybala_2026",
+      "name": "Paulo Dybala",
+      "as_of_date": "2026-06-01",
+      "team_context": "AS Roma / Argentina",
+      "role": "Inverted Pocket Playmaker",
+      "preferred_foot": "Left",
+      "primary_zones": [
+        "Z14",
+        "Z15",
+        "Z12"
+      ],
+      "gravity_m": 3.1,
+      "press_resistance": 89,
+      "zone_occupancy": {
+        "Z11": 0.58,
+        "Z12": 0.78,
+        "Z14": 0.96,
+        "Z15": 1.0,
+        "Z17": 0.54,
+        "Z18": 0.46
+      },
+      "action_policy": {
+        "line_break_pass": 0.29,
+        "wall_pass": 0.35,
+        "progressive_carry": 0.16,
+        "wide_switch": 0.07,
+        "shot": 0.13
+      },
+      "signature_summary": "Drifts from Right Half-Space into Zone 14 on his left foot; thrives on 1-touch wall passes and curled half-space combinations.",
+      "what_if_hook": "Counterfactual WC 2026 vs Spain: adds an extra left-footed Z14/Z15 pocket receiver against Spain's aggressive high press, trading touchline width for central triangle overload."
+    },
+    {
+      "id": "rodri_2024",
+      "name": "Rodri",
+      "as_of_date": "2024-07-14",
+      "team_context": "Man City / Spain (Euro 2024)",
+      "role": "Box-Midfield Anchor",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z8",
+        "Z11",
+        "Z14"
+      ],
+      "gravity_m": 2.3,
+      "press_resistance": 94,
+      "zone_occupancy": {
+        "Z5": 0.52,
+        "Z8": 0.96,
+        "Z11": 1.0,
+        "Z14": 0.74,
+        "Z10": 0.55,
+        "Z12": 0.58
+      },
+      "action_policy": {
+        "line_break_pass": 0.31,
+        "wall_pass": 0.28,
+        "progressive_carry": 0.14,
+        "wide_switch": 0.21,
+        "shot": 0.06
+      },
+      "signature_summary": "Dictates circulation tempo across both halves, breaks low blocks with diagonal switches (21%), and arrives late at the edge of Z14.",
+      "what_if_hook": "Raises team territorial control and suppresses opponent counter-attack xT in transition."
+    },
+    {
+      "id": "pedri_2024",
+      "name": "Pedri",
+      "as_of_date": "2024-07-14",
+      "team_context": "FC Barcelona / Spain",
+      "role": "Interior Tempo Controller",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z10",
+        "Z11",
+        "Z13",
+        "Z14"
+      ],
+      "gravity_m": 2.7,
+      "press_resistance": 93,
+      "zone_occupancy": {
+        "Z7": 0.52,
+        "Z10": 0.88,
+        "Z11": 0.94,
+        "Z13": 0.96,
+        "Z14": 0.86,
+        "Z8": 0.65
+      },
+      "action_policy": {
+        "line_break_pass": 0.33,
+        "wall_pass": 0.37,
+        "progressive_carry": 0.18,
+        "wide_switch": 0.08,
+        "shot": 0.04
+      },
+      "signature_summary": "Constant 3rd-man triangle connector in the Left Half-Space (Z10/Z13), turning tight pressure into progressive central lanes.",
+      "what_if_hook": "Elevates team pass tempo and 3rd-man passing triangles in congested middle thirds."
+    },
+    {
+      "id": "yamal_2024",
+      "name": "Lamine Yamal",
+      "as_of_date": "2024-07-14",
+      "team_context": "FC Barcelona / Spain (Euro 2024)",
+      "role": "Touchline-to-Half-Space Winger",
+      "preferred_foot": "Left",
+      "primary_zones": [
+        "Z15",
+        "Z18",
+        "Z12"
+      ],
+      "gravity_m": 3.4,
+      "press_resistance": 88,
+      "zone_occupancy": {
+        "Z12": 0.72,
+        "Z15": 1.0,
+        "Z18": 0.94,
+        "Z14": 0.6,
+        "Z17": 0.52,
+        "Z9": 0.44
+      },
+      "action_policy": {
+        "line_break_pass": 0.27,
+        "wall_pass": 0.18,
+        "progressive_carry": 0.34,
+        "wide_switch": 0.07,
+        "shot": 0.14
+      },
+      "signature_summary": "Pins opposition full-backs on the right touchline before cutting onto his left foot to deliver in-swinging balls into Z14/Z17.",
+      "what_if_hook": "Stretches compact 1,100 m\u00b2 blocks horizontally, opening central passing corridors for interiors."
+    }
+  ]
+}

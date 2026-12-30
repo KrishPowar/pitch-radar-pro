@@ -320,6 +320,78 @@ export interface GameReviewReport {
   team_b: TeamReviewSummary;
 }
 
+export interface DynastyPhasePlayer {
+  role: string;
+  x_m: number;
+  y_m: number;
+}
+
+export interface DynastyMetrics {
+  def_line_height_m: number;
+  compactness_m2: number;
+  zone14_share_pct: number;
+  half_space_share_pct: number;
+  pass_tempo_per_min: number;
+  ppda: number;
+  possession_pct: number;
+  directness_index: number;
+}
+
+export interface DynastyProfile {
+  id: string;
+  name: string;
+  short_name: string;
+  era: string;
+  year: number;
+  manager: string;
+  archetype: string;
+  formation: string;
+  source: string;
+  accent_hex: string;
+  metrics: DynastyMetrics;
+  zone_weights: Record<string, number>;
+  phases: Record<"build_up" | "mid_block" | "high_press" | "final_third", DynastyPhasePlayer[]>;
+  signature_traits: string[];
+}
+
+export interface EraTrendPoint {
+  year: number;
+  era: string;
+  def_line_height_m: number;
+  compactness_m2: number;
+  half_space_pct: number;
+  ppda: number;
+  pass_tempo: number;
+}
+
+export interface PlayerDnaProfile {
+  id: string;
+  name: string;
+  as_of_date: string;
+  team_context: string;
+  role: string;
+  preferred_foot: string;
+  primary_zones: string[];
+  gravity_m: number;
+  press_resistance: number;
+  zone_occupancy: Record<string, number>;
+  action_policy: {
+    line_break_pass: number;
+    wall_pass: number;
+    progressive_carry: number;
+    wide_switch: number;
+    shot: number;
+  };
+  signature_summary: string;
+  what_if_hook: string;
+}
+
+export interface EvolutionCatalog {
+  dynasties: DynastyProfile[];
+  era_trends: EraTrendPoint[];
+  player_dna: PlayerDnaProfile[];
+}
+
 export interface PossessionTimelinePoint {
   timestamp_sec: number;
   team_a_possession_pct: number;
@@ -520,6 +592,19 @@ export async function fetchDemoBenchmark(): Promise<BenchmarkReport | null> {
 
 export function getDemoTelemetryUrl(): string {
   return `${BASE_URL}demo/telemetry.json`;
+}
+
+export async function fetchEvolutionCatalog(backendOnline = false): Promise<EvolutionCatalog> {
+  if (backendOnline && shouldProbeLiveBackend()) {
+    try {
+      const res = await fetch(apiUrl("/api/evolution/catalog"));
+      if (res.ok) return (await res.json()) as EvolutionCatalog;
+    } catch {
+      // Fall back cleanly to static bundled catalog
+    }
+  }
+  const res = await fetch(`${BASE_URL}demo/evolution_catalog.json`);
+  return parseJsonOrThrow<EvolutionCatalog>(res);
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {

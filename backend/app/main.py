@@ -32,6 +32,7 @@ from app.config import (
     settings,
 )
 from app.cv.detector import resolve_compute_device
+from app.evolution import compare_dynasties, get_evolution_catalog
 from app.jobs import JobManager
 from app.schemas import (
     HealthResponse,
@@ -404,6 +405,21 @@ def create_app(
 
         data = json.loads(safe_path.read_text(encoding="utf-8"))
         return JSONResponse(content=data)
+
+    @app.get("/api/evolution/catalog", tags=["Evolution"])
+    def evolution_catalog() -> JSONResponse:
+        return JSONResponse(content=get_evolution_catalog())
+
+    @app.get("/api/evolution/compare", tags=["Evolution"])
+    def evolution_compare(
+        a: str = Query(default="barca_2011"),
+        b: str = Query(default="spain_2024"),
+    ) -> JSONResponse:
+        catalog = get_evolution_catalog()
+        by_id = {str(d["id"]): d for d in catalog["dynasties"]}
+        if a not in by_id or b not in by_id:
+            raise HTTPException(status_code=400, detail="Unknown dynasty profile ID.")
+        return JSONResponse(content=compare_dynasties(by_id[a], by_id[b]))
 
     return app
 

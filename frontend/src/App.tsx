@@ -13,6 +13,7 @@ import {
   shouldProbeLiveBackend,
   startProcessing,
 } from "./api/client";
+import { EvolutionExplorer } from "./components/EvolutionExplorer";
 import { LayerToggles } from "./components/LayerToggles";
 import { Methodology } from "./components/Methodology";
 import { PitchCalibrator } from "./components/PitchCalibrator";
@@ -20,7 +21,7 @@ import { ProcessingStage } from "./components/ProcessingStage";
 import { TacticalDashboard } from "./components/TacticalDashboard";
 import { VideoUploader } from "./components/VideoUploader";
 
-type NavTab = "analysis" | "upload" | "methodology";
+type NavTab = "analysis" | "evolution" | "upload" | "methodology";
 type UploadFlowStep = "select" | "configure" | "processing";
 
 const DEFAULT_LAYERS: RenderLayerConfig = {
@@ -176,6 +177,7 @@ export const App: React.FC = () => {
 
   const navItems: { id: NavTab; label: string }[] = [
     { id: "analysis", label: "Match Analysis" },
+    { id: "evolution", label: "Evolution & DNA" },
     { id: "upload", label: "Upload Clip" },
     { id: "methodology", label: "Methodology" },
   ];
@@ -280,6 +282,14 @@ export const App: React.FC = () => {
                   }
                 : undefined
             }
+          />
+        )}
+
+        {activeTab === "evolution" && (
+          <EvolutionExplorer
+            backendOnline={backendOnline}
+            dashboardMode={dashboardMode}
+            activeJob={dashboardMode === "live" ? activeJobStatus : null}
           />
         )}
 

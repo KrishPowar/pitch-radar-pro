@@ -33,9 +33,11 @@ from app.config import (
 )
 from app.cv.detector import resolve_compute_device
 from app.evolution import compare_dynasties, get_evolution_catalog
+from app.harman_curve import evaluate_harman_benchmark, get_harman_catalog
 from app.jobs import JobManager
 from app.what_if import WHAT_IF_PRESETS, run_what_if_simulation
 from app.schemas import (
+    HarmanEvaluateRequest,
     HealthResponse,
     JobStatusResponse,
     PitchLandmarksResponse,
@@ -437,6 +439,34 @@ def create_app(
                 line_shift_m=payload.line_shift_m,
                 press_intensity=payload.press_intensity,
                 n_rollouts=payload.n_rollouts,
+            )
+            return JSONResponse(content=res)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/harman/catalog", tags=["Target Curve"])
+    def harman_catalog() -> JSONResponse:
+        return JSONResponse(content=get_harman_catalog())
+
+    @app.post("/api/harman/evaluate", tags=["Target Curve"])
+    def harman_evaluate(payload: HarmanEvaluateRequest) -> JSONResponse:
+        telemetry_data = None
+        if payload.job_id:
+            safe_id = _require_valid_job_id(payload.job_id)
+            record = manager.get_job(safe_id)
+            if record is not None and record.status == "completed" and record.telemetry_path.exists():
+                safe_path = ensure_within_directory(manager.data_dir, record.telemetry_path)
+                telemetry_data = json.loads(safe_path.read_text(encoding="utf-8"))
+        try:
+            res = evaluate_harman_benchmark(
+                team_a_id=payload.team_a_id,
+                team_b_id=payload.team_b_id,
+                competition_id=payload.competition_id,
+                intensity_delta=payload.intensity_delta,
+                block_shift_m=payload.block_shift_m,
+                directness_delta=payload.directness_delta,
+                include_counterfactual=payload.include_counterfactual,
+                telemetry=telemetry_data,
             )
             return JSONResponse(content=res)
         except ValueError as exc:

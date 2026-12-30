@@ -19,10 +19,11 @@ import { Methodology } from "./components/Methodology";
 import { PitchCalibrator } from "./components/PitchCalibrator";
 import { ProcessingStage } from "./components/ProcessingStage";
 import { TacticalDashboard } from "./components/TacticalDashboard";
+import { TargetCurveLab } from "./components/TargetCurveLab";
 import { VideoUploader } from "./components/VideoUploader";
 import { WhatIfLab } from "./components/WhatIfLab";
 
-type NavTab = "analysis" | "evolution" | "whatif" | "upload" | "methodology";
+type NavTab = "analysis" | "evolution" | "whatif" | "target" | "upload" | "methodology";
 type UploadFlowStep = "select" | "configure" | "processing";
 
 const DEFAULT_LAYERS: RenderLayerConfig = {
@@ -180,6 +181,7 @@ export const App: React.FC = () => {
     { id: "analysis", label: "Match Analysis" },
     { id: "evolution", label: "Evolution & DNA" },
     { id: "whatif", label: "What-If Lab" },
+    { id: "target", label: "Target Curve" },
     { id: "upload", label: "Upload Clip" },
     { id: "methodology", label: "Methodology" },
   ];
@@ -244,7 +246,7 @@ export const App: React.FC = () => {
         </div>
 
         {/* Mobile Tab Strip */}
-        <nav className="flex border-t border-[#23262B] px-4 sm:hidden">
+        <nav className="flex overflow-x-auto border-t border-[#23262B] px-3 sm:hidden">
           {navItems.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -252,7 +254,7 @@ export const App: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative flex-1 py-2.5 text-center text-xs font-medium ${
+                className={`relative shrink-0 px-3 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
                   isActive ? "text-[#F3F4F6]" : "text-[#6B7280]"
                 }`}
               >
@@ -296,6 +298,14 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === "whatif" && <WhatIfLab backendOnline={backendOnline} />}
+
+        {activeTab === "target" && (
+          <TargetCurveLab
+            backendOnline={backendOnline}
+            dashboardMode={dashboardMode}
+            activeJob={dashboardMode === "live" ? activeJobStatus : null}
+          />
+        )}
 
         {activeTab === "upload" && (
           <>

@@ -585,6 +585,102 @@ export interface TelemetryExport {
   frames: FrameTelemetry[];
 }
 
+export interface HarmanCompetitionProfile {
+  id: string;
+  name: string;
+  short_name: string;
+  description: string;
+  corridor_width: number;
+}
+
+export interface HarmanPreset {
+  id: string;
+  label: string;
+  team_a_id: string;
+  team_b_id: string;
+  competition_id: string;
+  source_mode: "clip" | "matchup";
+  note: string;
+}
+
+export interface HarmanBandPoint {
+  band_id: string;
+  label: string;
+  sublabel: string;
+  target_transitionality: number;
+  target_tempo: number;
+  target_traffic: number;
+  target_composite: number;
+  corridor_width: number;
+  corridor_low: number;
+  corridor_high: number;
+  tr_low: number;
+  tr_high: number;
+  tm_low: number;
+  tm_high: number;
+  tf_low: number;
+  tf_high: number;
+  observed_transitionality: number;
+  observed_tempo: number;
+  observed_traffic: number;
+  observed_composite: number;
+  delta_transitionality: number;
+  delta_tempo: number;
+  delta_traffic: number;
+  delta_composite: number;
+  status: string;
+  prescription: string;
+  sample_count: number;
+  tuned_composite: number | null;
+  tuned_transitionality: number | null;
+  tuned_tempo: number | null;
+  tuned_traffic: number | null;
+}
+
+export interface HarmanChannelScore {
+  score: number;
+  rmse: number;
+  slope_error: number;
+  mean_bias: number;
+  in_corridor_bands: number;
+}
+
+export interface HarmanTimelinePoint {
+  timestamp_sec: number;
+  phase_band: string;
+  transitionality: number;
+  tempo: number;
+  traffic: number;
+  composite: number;
+  target_composite: number;
+  corridor_low: number;
+  corridor_high: number;
+}
+
+export interface HarmanEvaluationResult {
+  source_mode: "live_telemetry" | "matchup_model";
+  team_a: { id: string; name: string; short_name: string };
+  team_b: { id: string; name: string; short_name: string };
+  competition: { id: string; name: string; short_name: string; description: string };
+  team_axes: {
+    team_a: { transitionality: number; tempo: number; traffic: number };
+    team_b: { transitionality: number; tempo: number; traffic: number };
+  };
+  harmonic_score: number;
+  harmonic_tier: string;
+  counterfactual_score: number | null;
+  counterfactual_delta: number | null;
+  signature: { title: string; summary: string };
+  channels: {
+    composite: HarmanChannelScore;
+    transitionality: HarmanChannelScore;
+    tempo: HarmanChannelScore;
+    traffic: HarmanChannelScore;
+  };
+  bands: HarmanBandPoint[];
+  timeline: HarmanTimelinePoint[];
+}
+
 const RAW_API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
   (import.meta.env.VITE_API_BASE as string | undefined) ??
@@ -699,6 +795,24 @@ export async function runWhatIfSimulationApi(payload: {
     body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<WhatIfSimulationResult>(res);
+}
+
+export async function evaluateHarmanApi(payload: {
+  team_a_id: string;
+  team_b_id: string;
+  competition_id: string;
+  intensity_delta: number;
+  block_shift_m: number;
+  directness_delta: number;
+  include_counterfactual: boolean;
+  job_id?: string | null;
+}): Promise<HarmanEvaluationResult> {
+  const res = await fetch(apiUrl("/api/harman/evaluate"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<HarmanEvaluationResult>(res);
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {

@@ -31,6 +31,20 @@ const PIPELINE_STAGES = [
     summary:
       "Stitches short-gap ByteTrack fragments, rejects single-frame velocity/acceleration glitches before smoothing, enforces sustained 0.4s sprint bouts, computes confirmed-ball cumulative & 5s rolling possession, and guards outfield ConvexHull compactness (>= 5 outfield players).",
   },
+  {
+    index: "05",
+    title: "Game Review, Dynasty DNA & Counterfactual Lab",
+    stack: "Eval Bar · Domino Chains · 500x Monte Carlo",
+    summary:
+      "Grades plays from Brilliant (!!) to Blunder (??) against an optimal-line engine, traces off-ball domino chains, compares historical tactical shapes, and simulates paired counterfactual player swaps (e.g. Zone 14 gravity shifts).",
+  },
+  {
+    index: "06",
+    title: "Tactical Target Curve (Football Harman Engine)",
+    stack: "Transitionality · Tempo · Traffic · ±1σ Corridor",
+    summary:
+      "Synthesizes a dynamic ideal match response curve from both teams' tactical DNA and competition context across 6 match-phase bands, then scores real clip telemetry or matchup simulations for Harmonic Adherence, RMSE, and phase-band distortion.",
+  },
 ];
 
 const SECURITY_CONTROLS = [

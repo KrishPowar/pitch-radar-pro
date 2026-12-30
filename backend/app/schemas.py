@@ -374,3 +374,14 @@ class WhatIfSimulateRequest(BaseModel):
     line_shift_m: float = Field(default=0.0, ge=-6.0, le=6.0)
     press_intensity: float = Field(default=1.0, ge=0.7, le=1.3)
     n_rollouts: int = Field(default=500, ge=50, le=2000)
+
+
+class HarmanEvaluateRequest(BaseModel):
+    team_a_id: str = Field(default="barca_2011", min_length=1, max_length=64)
+    team_b_id: str = Field(default="real_2017", min_length=1, max_length=64)
+    competition_id: str = Field(default="laliga", min_length=1, max_length=64)
+    intensity_delta: float = Field(default=0.0, ge=-1.0, le=1.0)
+    block_shift_m: float = Field(default=0.0, ge=-6.0, le=6.0)
+    directness_delta: float = Field(default=0.0, ge=-1.0, le=1.0)
+    include_counterfactual: bool = Field(default=False)
+    job_id: Optional[str] = Field(default=None, max_length=64)

@@ -611,15 +611,27 @@ export interface HarmanBandPoint {
   target_tempo: number;
   target_traffic: number;
   target_composite: number;
+  sigma_transitionality: number;
+  sigma_tempo: number;
+  sigma_traffic: number;
+  sigma_composite: number;
   corridor_width: number;
   corridor_low: number;
   corridor_high: number;
+  corridor_2s_low: number;
+  corridor_2s_high: number;
   tr_low: number;
   tr_high: number;
+  tr_2s_low: number;
+  tr_2s_high: number;
   tm_low: number;
   tm_high: number;
+  tm_2s_low: number;
+  tm_2s_high: number;
   tf_low: number;
   tf_high: number;
+  tf_2s_low: number;
+  tf_2s_high: number;
   observed_transitionality: number;
   observed_tempo: number;
   observed_traffic: number;
@@ -628,6 +640,16 @@ export interface HarmanBandPoint {
   delta_tempo: number;
   delta_traffic: number;
   delta_composite: number;
+  z_transitionality: number;
+  z_tempo: number;
+  z_traffic: number;
+  z_composite: number;
+  percentile_composite: number;
+  percentile_transitionality: number;
+  percentile_tempo: number;
+  percentile_traffic: number;
+  p_value_composite: number;
+  sigma_regime: string;
   status: string;
   prescription: string;
   sample_count: number;
@@ -642,7 +664,23 @@ export interface HarmanChannelScore {
   rmse: number;
   slope_error: number;
   mean_bias: number;
+  mean_z: number;
+  rms_z: number;
+  max_abs_z: number;
+  percentile: number;
+  p_value: number;
+  chi_squared: number;
+  reduced_chi_squared: number;
   in_corridor_bands: number;
+  in_2sigma_bands: number;
+  tail_anomalies: number;
+}
+
+export interface HarmanBellPoint {
+  z: number;
+  density: number;
+  core_1s: number;
+  band_2s: number;
 }
 
 export interface HarmanTimelinePoint {
@@ -655,6 +693,9 @@ export interface HarmanTimelinePoint {
   target_composite: number;
   corridor_low: number;
   corridor_high: number;
+  corridor_2s_low: number;
+  corridor_2s_high: number;
+  z_score: number;
 }
 
 export interface HarmanEvaluationResult {
@@ -670,6 +711,7 @@ export interface HarmanEvaluationResult {
   harmonic_tier: string;
   counterfactual_score: number | null;
   counterfactual_delta: number | null;
+  counterfactual_mean_z: number | null;
   signature: { title: string; summary: string };
   channels: {
     composite: HarmanChannelScore;
@@ -677,6 +719,7 @@ export interface HarmanEvaluationResult {
     tempo: HarmanChannelScore;
     traffic: HarmanChannelScore;
   };
+  bell_curve: HarmanBellPoint[];
   bands: HarmanBandPoint[];
   timeline: HarmanTimelinePoint[];
 }

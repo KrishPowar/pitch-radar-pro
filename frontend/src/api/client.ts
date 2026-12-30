@@ -386,10 +386,78 @@ export interface PlayerDnaProfile {
   what_if_hook: string;
 }
 
+export interface WhatIfSwapInput {
+  slot_role: string;
+  player_dna_id: string;
+}
+
+export interface WhatIfPreset {
+  id: string;
+  title: string;
+  subtitle: string;
+  base_team_id: string;
+  opponent_id: string;
+  swaps: WhatIfSwapInput[];
+  line_shift_m: number;
+  press_intensity: number;
+}
+
+export interface WhatIfRolloutMetrics {
+  xt_per_10_poss: number;
+  zone14_entry_pct: number;
+  half_space_pct: number;
+  line_breaks_per_10: number;
+  shots_per_10: number;
+  press_retention_pct: number;
+}
+
+export interface WhatIfReplay {
+  team_players: { role: string; x_m: number; y_m: number; swapped?: boolean }[];
+  opponent_players: { role: string; x_m: number; y_m: number }[];
+  swapped_markers: {
+    slot_role: string;
+    player_name: string;
+    as_of_date: string;
+    orig_xy: [number, number];
+    new_xy: [number, number];
+    gravity_m: number;
+    primary_zone: string;
+  }[];
+  dragged_defenders: {
+    role: string;
+    from_xy: [number, number];
+    to_xy: [number, number];
+    pull_m: number;
+  }[];
+  baseline_ball_path: [number, number][];
+  counterfactual_ball_path: [number, number][];
+}
+
+export interface WhatIfSimulationResult {
+  base_team: { id: string; name: string; short_name: string };
+  opponent: { id: string; name: string; short_name: string };
+  n_rollouts: number;
+  swaps: { slot_role: string; player_dna_id: string; player_name: string; as_of_date: string }[];
+  baseline: WhatIfRolloutMetrics;
+  counterfactual: WhatIfRolloutMetrics;
+  deltas: {
+    xt_per_10_poss: number;
+    zone14_entry_pct: number;
+    half_space_pct: number;
+    line_breaks_per_10: number;
+    press_retention_pct: number;
+    eval_delta: number;
+    win_prob_delta_pct: number;
+  };
+  tactical_report: string[];
+  replay: WhatIfReplay;
+}
+
 export interface EvolutionCatalog {
   dynasties: DynastyProfile[];
   era_trends: EraTrendPoint[];
   player_dna: PlayerDnaProfile[];
+  what_if_presets?: WhatIfPreset[];
 }
 
 export interface PossessionTimelinePoint {
@@ -597,14 +665,40 @@ export function getDemoTelemetryUrl(): string {
 export async function fetchEvolutionCatalog(backendOnline = false): Promise<EvolutionCatalog> {
   if (backendOnline && shouldProbeLiveBackend()) {
     try {
-      const res = await fetch(apiUrl("/api/evolution/catalog"));
-      if (res.ok) return (await res.json()) as EvolutionCatalog;
+      const [catRes, preRes] = await Promise.all([
+        fetch(apiUrl("/api/evolution/catalog")),
+        fetch(apiUrl("/api/what-if/presets")).catch(() => null),
+      ]);
+      if (catRes.ok) {
+        const cat = (await catRes.json()) as EvolutionCatalog;
+        if (preRes && preRes.ok) {
+          const pre = (await preRes.json()) as { presets?: WhatIfPreset[] };
+          if (pre.presets) cat.what_if_presets = pre.presets;
+        }
+        return cat;
+      }
     } catch {
       // Fall back cleanly to static bundled catalog
     }
   }
   const res = await fetch(`${BASE_URL}demo/evolution_catalog.json`);
   return parseJsonOrThrow<EvolutionCatalog>(res);
+}
+
+export async function runWhatIfSimulationApi(payload: {
+  base_team_id: string;
+  opponent_id: string;
+  swaps: WhatIfSwapInput[];
+  line_shift_m: number;
+  press_intensity: number;
+  n_rollouts?: number;
+}): Promise<WhatIfSimulationResult> {
+  const res = await fetch(apiUrl("/api/what-if/simulate"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<WhatIfSimulationResult>(res);
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {

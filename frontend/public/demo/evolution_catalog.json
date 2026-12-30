@@ -1840,6 +1840,260 @@
       },
       "signature_summary": "Pins opposition full-backs on the right touchline before cutting onto his left foot to deliver in-swinging balls into Z14/Z17.",
       "what_if_hook": "Stretches compact 1,100 m\u00b2 blocks horizontally, opening central passing corridors for interiors."
+    },
+    {
+      "id": "mbappe_2026",
+      "name": "Kylian Mbapp\u00e9",
+      "as_of_date": "2026-06-01",
+      "team_context": "Real Madrid / France",
+      "role": "Left Half-Space Line Breaker",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z13",
+        "Z16",
+        "Z17"
+      ],
+      "gravity_m": 3.8,
+      "press_resistance": 87,
+      "zone_occupancy": {
+        "Z10": 0.54,
+        "Z13": 1.0,
+        "Z16": 0.92,
+        "Z17": 0.88,
+        "Z14": 0.62,
+        "Z7": 0.35
+      },
+      "action_policy": {
+        "line_break_pass": 0.16,
+        "wall_pass": 0.17,
+        "progressive_carry": 0.38,
+        "wide_switch": 0.04,
+        "shot": 0.25
+      },
+      "signature_summary": "Explosive transition threat attacking space behind high defensive lines (>48m), forcing center-backs 4\u20135m deeper on every turnover.",
+      "what_if_hook": "Punishes ultra-high lines (50m+) with direct runs behind the right channel, opening Zone 14 underneath."
+    },
+    {
+      "id": "alvarez_2026",
+      "name": "Juli\u00e1n \u00c1lvarez",
+      "as_of_date": "2026-06-01",
+      "team_context": "Atl\u00e9tico Madrid / Argentina",
+      "role": "Pressing Striker & Channel Runner",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z17",
+        "Z14",
+        "Z15"
+      ],
+      "gravity_m": 2.6,
+      "press_resistance": 85,
+      "zone_occupancy": {
+        "Z14": 0.82,
+        "Z15": 0.78,
+        "Z17": 1.0,
+        "Z13": 0.72,
+        "Z11": 0.52,
+        "Z18": 0.58
+      },
+      "action_policy": {
+        "line_break_pass": 0.2,
+        "wall_pass": 0.3,
+        "progressive_carry": 0.22,
+        "wide_switch": 0.05,
+        "shot": 0.23
+      },
+      "signature_summary": "Relentless first-line presser who pins both center-backs and opens vertical channels through diagonal off-ball runs.",
+      "what_if_hook": "Elevates front-foot pressing triggers and creates domino pockets behind the striker line."
+    },
+    {
+      "id": "kdb_2023",
+      "name": "Kevin De Bruyne",
+      "as_of_date": "2023-06-10",
+      "team_context": "Man City (Treble)",
+      "role": "Right Half-Space Creator",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z15",
+        "Z14",
+        "Z12"
+      ],
+      "gravity_m": 3.3,
+      "press_resistance": 88,
+      "zone_occupancy": {
+        "Z12": 0.86,
+        "Z15": 1.0,
+        "Z14": 0.88,
+        "Z18": 0.7,
+        "Z11": 0.64,
+        "Z17": 0.48
+      },
+      "action_policy": {
+        "line_break_pass": 0.41,
+        "wall_pass": 0.16,
+        "progressive_carry": 0.18,
+        "wide_switch": 0.12,
+        "shot": 0.13
+      },
+      "signature_summary": "Unmatched right half-space delivery and vertical line-breaking vision (41% line-break policy), bypassing packed low blocks early.",
+      "what_if_hook": "Spikes final-third xT rapidly via early whipped crosses and vertical through-balls into Z17."
+    },
+    {
+      "id": "kante_2018",
+      "name": "N'Golo Kant\u00e9",
+      "as_of_date": "2018-07-15",
+      "team_context": "Chelsea / France (2018 WC)",
+      "role": "Ball-Winning Box-to-Box",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z8",
+        "Z9",
+        "Z11"
+      ],
+      "gravity_m": 2.0,
+      "press_resistance": 90,
+      "zone_occupancy": {
+        "Z5": 0.66,
+        "Z8": 1.0,
+        "Z9": 0.88,
+        "Z11": 0.84,
+        "Z12": 0.7,
+        "Z6": 0.62
+      },
+      "action_policy": {
+        "line_break_pass": 0.24,
+        "wall_pass": 0.36,
+        "progressive_carry": 0.28,
+        "wide_switch": 0.09,
+        "shot": 0.03
+      },
+      "signature_summary": "Covers two midfield zones simultaneously, breaks opponent transitions cleanly, and carries out of tight press traps.",
+      "what_if_hook": "Slashes opponent transition danger and cuts turnover losses against elite Gegenpressing sides."
+    },
+    {
+      "id": "vvd_2020",
+      "name": "Virgil van Dijk",
+      "as_of_date": "2020-06-30",
+      "team_context": "Liverpool (2019/20)",
+      "role": "High-Line Sweeper CB",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z4",
+        "Z5",
+        "Z7"
+      ],
+      "gravity_m": 2.1,
+      "press_resistance": 92,
+      "zone_occupancy": {
+        "Z1": 0.5,
+        "Z4": 0.94,
+        "Z5": 1.0,
+        "Z7": 0.78,
+        "Z8": 0.64,
+        "Z2": 0.68
+      },
+      "action_policy": {
+        "line_break_pass": 0.3,
+        "wall_pass": 0.24,
+        "progressive_carry": 0.14,
+        "wide_switch": 0.3,
+        "shot": 0.02
+      },
+      "signature_summary": "Enables a 51m+ high line via recovery speed and launches 55m diagonal switches (30% switch policy) directly to weak-side wingers.",
+      "what_if_hook": "Unlocks aggressive high-line compression while bypassing central press traps via weak-side diagonals."
+    },
+    {
+      "id": "trent_2020",
+      "name": "Trent Alexander-Arnold",
+      "as_of_date": "2020-06-30",
+      "team_context": "Liverpool (2019/20)",
+      "role": "Playmaking Inverted Full-Back",
+      "preferred_foot": "Right",
+      "primary_zones": [
+        "Z9",
+        "Z12",
+        "Z15"
+      ],
+      "gravity_m": 2.5,
+      "press_resistance": 84,
+      "zone_occupancy": {
+        "Z6": 0.68,
+        "Z9": 0.94,
+        "Z12": 1.0,
+        "Z15": 0.9,
+        "Z11": 0.52,
+        "Z18": 0.6
+      },
+      "action_policy": {
+        "line_break_pass": 0.36,
+        "wall_pass": 0.18,
+        "progressive_carry": 0.12,
+        "wide_switch": 0.29,
+        "shot": 0.05
+      },
+      "signature_summary": "Acts as a deep-lying right-channel quarterback, spraying diagonals (29%) and early half-space entries from Z12/Z15.",
+      "what_if_hook": "Adds a second elite playmaker from full-back, boosting half-space entries while exposing space in transition."
+    }
+  ],
+  "what_if_presets": [
+    {
+      "id": "dybala_wc2026_spain",
+      "title": "Dybala in 2026 WC Final vs. Spain",
+      "subtitle": "Insert Paulo Dybala (DNA as of 2026-06-01) into Argentina's right half-space against Spain's Euro 2024 high press.",
+      "base_team_id": "argentina_2022",
+      "opponent_id": "spain_2024",
+      "swaps": [
+        {
+          "slot_role": "RW",
+          "player_dna_id": "dybala_2026"
+        }
+      ],
+      "line_shift_m": 1.5,
+      "press_intensity": 1.05
+    },
+    {
+      "id": "busquets_city_vs_klopp",
+      "title": "Prime Busquets (2012) in 2023 Man City vs. Klopp Liverpool",
+      "subtitle": "Anchor Man City's 3-2-4-1 box midfield with 2012 Busquets against Liverpool's 51.4m Gegenpress.",
+      "base_team_id": "mancity_2023",
+      "opponent_id": "liverpool_2020",
+      "swaps": [
+        {
+          "slot_role": "LDM",
+          "player_dna_id": "busquets_2012"
+        }
+      ],
+      "line_shift_m": 0.0,
+      "press_intensity": 1.0
+    },
+    {
+      "id": "mbappe_barca_vs_spain",
+      "title": "Mbapp\u00e9 (2026) in 2011 Pep Bar\u00e7a vs. 2024 Spain",
+      "subtitle": "Inject Mbapp\u00e9's direct left-channel pace into Guardiola's 2011 positional machine against Spain's high line.",
+      "base_team_id": "barca_2011",
+      "opponent_id": "spain_2024",
+      "swaps": [
+        {
+          "slot_role": "LW",
+          "player_dna_id": "mbappe_2026"
+        }
+      ],
+      "line_shift_m": 1.0,
+      "press_intensity": 1.1
+    },
+    {
+      "id": "kdb_arg_vs_real",
+      "title": "De Bruyne (2023) + Messi in Argentina vs. 2017 Real Madrid",
+      "subtitle": "Pair De Bruyne's right half-space delivery with Messi's Z14 gravity against Zidane's diamond.",
+      "base_team_id": "argentina_2022",
+      "opponent_id": "real_2017",
+      "swaps": [
+        {
+          "slot_role": "RCM",
+          "player_dna_id": "kdb_2023"
+        }
+      ],
+      "line_shift_m": 2.0,
+      "press_intensity": 1.05
     }
   ]
 }

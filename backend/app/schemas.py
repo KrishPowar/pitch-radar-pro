@@ -360,3 +360,17 @@ class PitchLandmarksResponse(BaseModel):
     length_m: float
     width_m: float
     landmarks: Dict[str, Tuple[float, float]]
+
+
+class WhatIfSwapRequest(BaseModel):
+    slot_role: str = Field(..., min_length=1, max_length=16)
+    player_dna_id: str = Field(..., min_length=1, max_length=64)
+
+
+class WhatIfSimulateRequest(BaseModel):
+    base_team_id: str = "argentina_2022"
+    opponent_id: str = "spain_2024"
+    swaps: List[WhatIfSwapRequest] = Field(default_factory=list, max_length=3)
+    line_shift_m: float = Field(default=0.0, ge=-6.0, le=6.0)
+    press_intensity: float = Field(default=1.0, ge=0.7, le=1.3)
+    n_rollouts: int = Field(default=500, ge=50, le=2000)

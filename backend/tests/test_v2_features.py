@@ -619,7 +619,7 @@ def test_evolution_catalog_statsbomb_normalizer_and_endpoints(tmp_path) -> None:
     cat = get_evolution_catalog()
     assert len(cat["dynasties"]) == 6
     assert len(cat["era_trends"]) >= 6
-    assert len(cat["player_dna"]) == 6
+    assert len(cat["player_dna"]) == 12
     for dna in cat["player_dna"]:
         policy_sum = sum(dna["action_policy"].values())
         assert abs(policy_sum - 1.0) < 0.02
@@ -653,6 +653,65 @@ def test_evolution_catalog_statsbomb_normalizer_and_endpoints(tmp_path) -> None:
 
         r_bad = client.get("/api/evolution/compare?a=barca_2011&b=unknown_team")
         assert r_bad.status_code == 400
+
+
+def test_what_if_counterfactual_simulation_and_api_validation(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from app.what_if import run_what_if_simulation
+
+    sim1 = run_what_if_simulation(
+        base_team_id="argentina_2022",
+        opponent_id="spain_2024",
+        swaps=[{"slot_role": "RW", "player_dna_id": "dybala_2026"}],
+        line_shift_m=1.5,
+        press_intensity=1.05,
+        n_rollouts=300,
+    )
+    sim2 = run_what_if_simulation(
+        base_team_id="argentina_2022",
+        opponent_id="spain_2024",
+        swaps=[{"slot_role": "RW", "player_dna_id": "dybala_2026"}],
+        line_shift_m=1.5,
+        press_intensity=1.05,
+        n_rollouts=300,
+    )
+    assert sim1["deltas"] == sim2["deltas"]
+    assert len(sim1["replay"]["swapped_markers"]) == 1
+    assert len(sim1["replay"]["dragged_defenders"]) == 1
+    assert sim1["replay"]["dragged_defenders"][0]["pull_m"] > 0.0
+    assert -2.5 <= sim1["deltas"]["eval_delta"] <= 2.5
+
+    app = create_app(data_dir=tmp_path / "whatif_api_data")
+    with TestClient(app) as client:
+        r_pre = client.get("/api/what-if/presets")
+        assert r_pre.status_code == 200
+        assert any(p["id"] == "dybala_wc2026_spain" for p in r_pre.json()["presets"])
+
+        r_ok = client.post(
+            "/api/what-if/simulate",
+            json={
+                "base_team_id": "argentina_2022",
+                "opponent_id": "spain_2024",
+                "swaps": [{"slot_role": "RW", "player_dna_id": "dybala_2026"}],
+                "line_shift_m": 1.0,
+                "press_intensity": 1.05,
+                "n_rollouts": 200,
+            },
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["n_rollouts"] == 200
+
+        r_bad_player = client.post(
+            "/api/what-if/simulate",
+            json={
+                "base_team_id": "argentina_2022",
+                "opponent_id": "spain_2024",
+                "swaps": [{"slot_role": "RW", "player_dna_id": "nonexistent_player"}],
+            },
+        )
+        assert r_bad_player.status_code == 400
+
 
 
 

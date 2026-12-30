@@ -11,6 +11,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.evolution import extract_clip_fingerprint, get_evolution_catalog, normalize_statsbomb_events
+from app.what_if import WHAT_IF_PRESETS
 
 
 def main() -> int:
@@ -56,6 +57,7 @@ def main() -> int:
         print(f"Appended PitchRadar telemetry fingerprints from {args.telemetry_json.name}")
 
     catalog["dynasties"] = dynasties
+    catalog["what_if_presets"] = WHAT_IF_PRESETS
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(catalog, indent=2), encoding="utf-8")
     print(f"Wrote evolution catalog: {args.output} ({len(dynasties)} dynasties, {len(catalog['player_dna'])} player DNAs)")

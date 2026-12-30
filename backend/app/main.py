@@ -34,6 +34,7 @@ from app.config import (
 from app.cv.detector import resolve_compute_device
 from app.evolution import compare_dynasties, get_evolution_catalog
 from app.jobs import JobManager
+from app.what_if import WHAT_IF_PRESETS, run_what_if_simulation
 from app.schemas import (
     HealthResponse,
     JobStatusResponse,
@@ -41,6 +42,7 @@ from app.schemas import (
     ProcessJobRequest,
     TelemetryExport,
     UploadResponse,
+    WhatIfSimulateRequest,
 )
 from app.security import (
     SlidingWindowRateLimiter,
@@ -420,6 +422,25 @@ def create_app(
         if a not in by_id or b not in by_id:
             raise HTTPException(status_code=400, detail="Unknown dynasty profile ID.")
         return JSONResponse(content=compare_dynasties(by_id[a], by_id[b]))
+
+    @app.get("/api/what-if/presets", tags=["What-If"])
+    def what_if_presets() -> JSONResponse:
+        return JSONResponse(content={"presets": WHAT_IF_PRESETS})
+
+    @app.post("/api/what-if/simulate", tags=["What-If"])
+    def what_if_simulate(payload: WhatIfSimulateRequest) -> JSONResponse:
+        try:
+            res = run_what_if_simulation(
+                base_team_id=payload.base_team_id,
+                opponent_id=payload.opponent_id,
+                swaps=[{"slot_role": s.slot_role, "player_dna_id": s.player_dna_id} for s in payload.swaps],
+                line_shift_m=payload.line_shift_m,
+                press_intensity=payload.press_intensity,
+                n_rollouts=payload.n_rollouts,
+            )
+            return JSONResponse(content=res)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return app
 

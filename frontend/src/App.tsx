@@ -20,8 +20,9 @@ import { PitchCalibrator } from "./components/PitchCalibrator";
 import { ProcessingStage } from "./components/ProcessingStage";
 import { TacticalDashboard } from "./components/TacticalDashboard";
 import { VideoUploader } from "./components/VideoUploader";
+import { WhatIfLab } from "./components/WhatIfLab";
 
-type NavTab = "analysis" | "evolution" | "upload" | "methodology";
+type NavTab = "analysis" | "evolution" | "whatif" | "upload" | "methodology";
 type UploadFlowStep = "select" | "configure" | "processing";
 
 const DEFAULT_LAYERS: RenderLayerConfig = {
@@ -178,6 +179,7 @@ export const App: React.FC = () => {
   const navItems: { id: NavTab; label: string }[] = [
     { id: "analysis", label: "Match Analysis" },
     { id: "evolution", label: "Evolution & DNA" },
+    { id: "whatif", label: "What-If Lab" },
     { id: "upload", label: "Upload Clip" },
     { id: "methodology", label: "Methodology" },
   ];
@@ -292,6 +294,8 @@ export const App: React.FC = () => {
             activeJob={dashboardMode === "live" ? activeJobStatus : null}
           />
         )}
+
+        {activeTab === "whatif" && <WhatIfLab backendOnline={backendOnline} />}
 
         {activeTab === "upload" && (
           <>
